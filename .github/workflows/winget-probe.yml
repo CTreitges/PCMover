@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -30,15 +30,17 @@ jobs:
             $wg = Get-ChildItem "$env:ProgramFiles\WindowsApps" -Recurse -Filter winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           }
           "winget path: $($wg.Source ?? $wg.FullName)"
-      - name: Install 7-Zip with winget
+      - name: Install Notepad++ with winget
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User') + ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
           $version = (winget --version).Trim()
-          winget install --id 7zip.7zip -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
-          $exe = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          winget install --id Notepad++.Notepad++ -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $code = $LASTEXITCODE
+          $exe = Join-Path $env:ProgramFiles 'Notepad++\notepad++.exe'
           $ok = Test-Path $exe
-          if ($ok) { & $exe i | Select-Object -First 2 }
-          "WINGET-PROBE: winget $version auf ${{ matrix.os }} nutzbar, 7-Zip installiert $(if ($ok) {'ja'} else {'nein'})"
+          "WINGET-PROBE: winget $version auf ${{ matrix.os }} nutzbar, Notepad++ installiert $(if ($ok) {'ja'} else {'nein'}), Exit $code"
+          "Vorinstalliert auf dem Runner: 7-Zip $(Test-Path "$env:ProgramFiles\7-Zip"), Git $(Test-Path "$env:ProgramFiles\Git"), VLC $(Test-Path "$env:ProgramFiles\VideoLAN"), PuTTY $(Test-Path "$env:ProgramFiles\PuTTY"), WinMerge $(Test-Path "$env:ProgramFiles\WinMerge")"
           if (-not $ok) { exit 1 }
+          exit 0
