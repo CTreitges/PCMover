@@ -82,11 +82,16 @@ public static class WindowsImporter
         var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(manifest.ProgramName)}_{DateTime.Now:yyyyMMdd_HHmmss}");
         var notes = new List<string>();
 
-        var dumps = manifest.RegistryFiles.Select(f => ManifestStore.ReadJson<RegistryDump>(PathGuard.Resolve(packageDirectory, f))).ToList();
+        var dumps = report.RegistryDumps;
         var isAdmin = IsAdministrator();
         if (NeedsAdmin(manifest, choice, dumps) && !isAdmin)
         {
             throw new UnauthorizedAccessException("Für diesen Import sind Administratorrechte nötig (Programme-Ordner, Dienste, Aufgaben oder System-PATH). Bitte PCMover als Administrator starten.");
+        }
+
+        if (FileRestorer.IncludesProgramFiles(choice) && ForeignOwner(manifest, options.InstalledPrograms) is { } owner)
+        {
+            throw new UnsafePackageException($"Der Installationsordner gehört schon zu „{owner}“; der Import würde dessen Dateien ersetzen.");
         }
 
         var installedByWinget = false;
@@ -121,7 +126,7 @@ public static class WindowsImporter
             var settingsOnly = installedByWinget || choice == ConflictChoice.SettingsOnly;
             foreach (var dump in dumps)
             {
-                var (count, blockedKeys) = RegistryIo.Import(dump, manifest.RegistryRoots, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
+                var (count, blockedKeys) = RegistryIo.Import(dump, report.ProgramRegistryRoots, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
                 written += count;
                 blocked.AddRange(blockedKeys);
             }
@@ -150,7 +155,7 @@ public static class WindowsImporter
                 {
                     var external = report.ExternalCommands.ToHashSet();
                     await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, token).ConfigureAwait(false);
-                    await RegisterTasksAsync(packageDirectory, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
+                    await RegisterTasksAsync(report.TaskXml, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
                 }
             }
         }
@@ -180,6 +185,29 @@ public static class WindowsImporter
         return manifest.InstallRoot is null || manifest.InstallRelativePath is null
             ? null
             : PathGuard.Resolve(WindowsRoots.Resolve(manifest.InstallRoot.Value), manifest.InstallRelativePath);
+    }
+
+    /// <summary>Another installed program whose folder is the target install folder, lies in it or contains it.</summary>
+    internal static string? ForeignOwner(PackageManifest manifest, IEnumerable<ProgramInfo> installed)
+    {
+        if (manifest.InstallRoot is null || manifest.InstallRelativePath is null)
+        {
+            return null;
+        }
+        var target = PathGuard.Resolve(WindowsRoots.Resolve(manifest.InstallRoot.Value), manifest.InstallRelativePath);
+        foreach (var program in installed)
+        {
+            if (program.InstallLocation is null || program.Name.Equals(manifest.ProgramName, StringComparison.OrdinalIgnoreCase)
+                || (manifest.WingetId is not null && string.Equals(program.WingetId, manifest.WingetId, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            if (PathGuard.RelativeIfBelow(program.InstallLocation, target) is not null || PathGuard.RelativeIfBelow(target, program.InstallLocation) is not null)
+            {
+                return program.Name;
+            }
+        }
+        return null;
     }
 
     // PATH is read, extended and written back; parallel imports must not lose each other's entries.
@@ -217,6 +245,12 @@ public static class WindowsImporter
             if (target == EnvironmentVariableTarget.Machine && !isAdmin)
             {
                 notes.Add("System-PATH nicht geändert: keine Administratorrechte");
+                continue;
+            }
+            if (target == EnvironmentVariableTarget.Machine && manifest.InstallRoot is KnownRoot.LocalAppData or KnownRoot.RoamingAppData)
+            {
+                // A user-writable folder in the system PATH would let any user plant programs for all users.
+                notes.Add("System-PATH nicht geändert: Programmordner liegt im Benutzerprofil");
                 continue;
             }
             var current = Environment.GetEnvironmentVariable("Path", target) ?? "";
@@ -283,7 +317,7 @@ public static class WindowsImporter
         }
     }
 
-    private static async Task RegisterTasksAsync(string packageDirectory, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    private static async Task RegisterTasksAsync(IReadOnlyDictionary<string, string> verifiedXml, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
     {
         foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0))
         {
@@ -294,13 +328,14 @@ public static class WindowsImporter
                 notes.Add($"Aufgabe {task.Name} nicht angelegt: Befehl außerhalb des Programmordners");
                 continue;
             }
-            var xml = ShellItems.PrepareTaskXmlForImport(await File.ReadAllTextAsync(PathGuard.Resolve(packageDirectory, task.XmlFile), token).ConfigureAwait(false));
-            if (manifest.InstallLocation is not null
-                && !string.Equals(Path.TrimEndingDirectorySeparator(manifest.InstallLocation), installDirectory, StringComparison.OrdinalIgnoreCase))
+            // The XML checked by the package check (read once), with its commands pointed at the imported program
+            // folder: the registered text is the checked text (review round 2).
+            if (!verifiedXml.TryGetValue(PackageVerifier.Report.TaskLabel(task), out var checkedXml))
             {
-                // Other user name or folder on this PC: point the task at the imported program.
-                xml = xml.Replace(Path.TrimEndingDirectorySeparator(manifest.InstallLocation), installDirectory, StringComparison.OrdinalIgnoreCase);
+                continue;
             }
+            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, PackageRules.PackagedProgramFiles(manifest))
+                ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
             var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
             await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
             try

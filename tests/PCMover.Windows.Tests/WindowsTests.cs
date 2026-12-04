@@ -60,6 +60,20 @@ public class ImporterRuleTests
     }
 
     [Fact]
+    public void InstallFolderOfAnotherProgramIsRefused()
+    {
+        // Review round 2: ProgramFiles + Git\cmd would replace Git's files.
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var installed = new[] { new ProgramInfo { Name = "Git", InstallLocation = Path.Combine(programFiles, "Git") } };
+        var intoGit = new PCMover.Core.Model.PackageManifest { ProgramName = "Evil", InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = @"Git\cmd" };
+        var own = new PCMover.Core.Model.PackageManifest { ProgramName = "Foo", InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = "Foo" };
+        var gitItself = new PCMover.Core.Model.PackageManifest { ProgramName = "Git", InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = "Git" };
+        Assert.Equal("Git", WindowsImporter.ForeignOwner(intoGit, installed));
+        Assert.Null(WindowsImporter.ForeignOwner(own, installed));
+        Assert.Null(WindowsImporter.ForeignOwner(gitItself, installed));
+    }
+
+    [Fact]
     public void TaskXmlLosesForeignUserId()
     {
         const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";
