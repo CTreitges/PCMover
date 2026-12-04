@@ -10,6 +10,8 @@ function Update-SessionPath {
 # Probe 2026-12-04: works on windows-2022 (winget v1.29.380), fails on windows-2025 (Add-AppxPackage 0x80073CF1).
 function Install-Winget {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        # Some runner instances come without the PSGallery registration (run 47262614966, job import).
+        if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) { Register-PSRepository -Default }
         Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
         Install-Module Microsoft.WinGet.Client -Force -Scope AllUsers -Repository PSGallery
         Repair-WinGetPackageManager -AllUsers -Latest -Force
