@@ -59,6 +59,15 @@ public static class WindowsImporter
         var fileBytes = manifest.Files.Sum(f => f.Size);
         context.Total(fileBytes * 2 + (manifest.WingetId is null ? 0 : WingetStepBytes));
 
+        // Skipping writes nothing, so it needs no package check; everything else is checked before the first write.
+        var installed = ProgramScanner.Find(options.InstalledPrograms, manifest.ProgramName, manifest.WingetId);
+        var choice = installed is null ? ConflictChoice.Install : await options.ResolveConflict(manifest).ConfigureAwait(false);
+        if (choice == ConflictChoice.Skip)
+        {
+            log.Write(LogEvent.Skipped, manifest.ProgramName, "schon installiert, übersprungen");
+            return new ImportOutcome(manifest.ProgramName, choice, false, 0, 0, 0, [], ["schon installiert, übersprungen"], "");
+        }
+
         context.Phase("Paket prüfen");
         var report = await PackageVerifier.VerifyAsync(packageDirectory, manifest, context.Done, token).ConfigureAwait(false);
         if (!report.Ok)
@@ -70,15 +79,8 @@ public static class WindowsImporter
             throw new UnsafePackageException($"Paket abgelehnt: {report.Errors[0]}{(report.Errors.Count > 1 ? $" (+{report.Errors.Count - 1} weitere)" : "")}");
         }
 
-        var installed = ProgramScanner.Find(options.InstalledPrograms, manifest.ProgramName, manifest.WingetId);
-        var choice = installed is null ? ConflictChoice.Install : await options.ResolveConflict(manifest).ConfigureAwait(false);
         var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(manifest.ProgramName)}_{DateTime.Now:yyyyMMdd_HHmmss}");
         var notes = new List<string>();
-        if (choice == ConflictChoice.Skip)
-        {
-            log.Write(LogEvent.Skipped, manifest.ProgramName, "schon installiert, übersprungen");
-            return new ImportOutcome(manifest.ProgramName, choice, false, 0, 0, 0, [], ["schon installiert, übersprungen"], "");
-        }
 
         var isAdmin = IsAdministrator();
         var needsAdmin = choice != ConflictChoice.SettingsOnly

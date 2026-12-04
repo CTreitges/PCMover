@@ -41,16 +41,26 @@ $red = @($programs | Where-Object { $expected.ContainsKey($_.name) -and $_.ratin
 $redRefused = $LASTEXITCODE -ne 0 -and -not (Test-Path "$OutDir-red\PCMover Test Driver\manifest.json")
 "AMPEL-CHECK: grün $green, gelb $yellow, rot $red, rot nicht exportiert $(if ($redRefused) {'ja'} else {'nein'}), Fehler $($wrong.Count)$(if ($wrong) {' — ' + ($wrong -join ', ')})"
 
-# Warm-up so both measured runs read from a warm file cache, then serial and parallel.
+# Warm-up so all measured runs read from a warm file cache, then three alternating rounds serial / parallel;
+# the median of each side evens out runner noise. The last parallel round is the package for VM 2.
 & $Cli export --out "$OutDir-warmup" --parallel 4 @names | Out-Null
-& $Cli export --out "$OutDir-serial" --parallel 1 --stats "$OutDir-serial.json" @names | Out-Host
-$serialExit = $LASTEXITCODE
-& $Cli export --out $OutDir --parallel 4 --stats "$OutDir.json" @names | Out-Host
-$parallelExit = $LASTEXITCODE
+$serialTimes = @(); $parallelTimes = @(); $serialExit = 0; $parallelExit = 0
+foreach ($round in 1..3) {
+    $parallelOut = if ($round -eq 3) { $OutDir } else { "$OutDir-p$round" }
+    & $Cli export --out "$OutDir-s$round" --parallel 1 --stats "$OutDir-serial.json" @names | Out-Host
+    $serialExit = [math]::Max($serialExit, $LASTEXITCODE)
+    $serialTimes += (Get-Content "$OutDir-serial.json" | ConvertFrom-Json).seconds
+    & $Cli export --out $parallelOut --parallel 4 --stats "$OutDir.json" @names | Out-Host
+    $parallelExit = [math]::Max($parallelExit, $LASTEXITCODE)
+    $parallelTimes += (Get-Content "$OutDir.json" | ConvertFrom-Json).seconds
+}
 & $Cli export --out "$OutDir-extra" $git | Out-Host
 
 $serial = Get-Content "$OutDir-serial.json" | ConvertFrom-Json
 $parallel = Get-Content "$OutDir.json" | ConvertFrom-Json
+$serial.seconds = ($serialTimes | Sort-Object)[1]
+$parallel.seconds = ($parallelTimes | Sort-Object)[1]
+"Zeiten seriell: $($serialTimes -join ' / ') s; parallel: $($parallelTimes -join ' / ') s (Median je Seite)"
 $factor = [math]::Round($parallel.seconds / $serial.seconds, 2)
 $done = @($parallel.jobs | Where-Object state -eq 'Completed').Count
 $monotonic = if ($parallel.monotonic -and $serial.monotonic) { 'ja' } else { 'nein' }

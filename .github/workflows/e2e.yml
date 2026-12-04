@@ -79,11 +79,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: packages
+          include-hidden-files: true
           path: |
             ${{ runner.temp }}/pkgs
       - uses: actions/upload-artifact@v4
         with:
           name: packages-extra
+          include-hidden-files: true
           path: ${{ runner.temp }}/pkgs-extra
       - uses: actions/upload-artifact@v4
         if: always()

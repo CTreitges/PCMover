@@ -2,42 +2,51 @@ using System.Security.Cryptography;
 
 namespace PCMover.Core.Packaging;
 
-/// <summary>Copies files in chunks, reports bytes as they go and computes SHA-256 on the way.</summary>
+/// <summary>
+/// Copies files in chunks, reports bytes as they go and computes SHA-256 on the way. Uses synchronous sequential
+/// I/O: the callers already run on worker threads, and for local disks overlapped I/O on Windows is slower.
+/// </summary>
 public static class FileCopier
 {
     private const int BufferSize = 1024 * 1024;
 
-    public static async Task<string> CopyAsync(string source, string destination, Action<long>? onBytes, CancellationToken cancellationToken)
+    public static Task<string> CopyAsync(string source, string destination, Action<long>? onBytes, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[BufferSize];
-        await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize, useAsync: true))
-        await using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true))
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, BufferSize, FileOptions.SequentialScan))
+        using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.SequentialScan))
         {
-            int read;
-            while ((read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            if (input.Length > 0)
             {
+                output.SetLength(input.Length);
+            }
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 hash.AppendData(buffer, 0, read);
-                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                output.Write(buffer, 0, read);
                 onBytes?.Invoke(read);
             }
         }
         File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
-        return Convert.ToHexString(hash.GetHashAndReset());
+        return Task.FromResult(Convert.ToHexString(hash.GetHashAndReset()));
     }
 
-    public static async Task<string> HashAsync(string path, Action<long>? onBytes, CancellationToken cancellationToken)
+    public static Task<string> HashAsync(string path, Action<long>? onBytes, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[BufferSize];
-        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan);
         int read;
-        while ((read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             hash.AppendData(buffer, 0, read);
             onBytes?.Invoke(read);
         }
-        return Convert.ToHexString(hash.GetHashAndReset());
+        return Task.FromResult(Convert.ToHexString(hash.GetHashAndReset()));
     }
 }
