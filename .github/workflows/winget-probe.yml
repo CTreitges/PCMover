@@ -1,0 +1,44 @@
+# Probe: is winget usable on the GitHub Windows runners? (goal 2026-12-04-pcmover-v3, check A2)
+# Context7: /microsoft/winget-cli - Repair-WinGetPackageManager -AllUsers installs winget machine-wide (admin, not SYSTEM)
+name: winget-probe
+
+on:
+  push:
+    branches: [feat/v3-dotnet]
+    paths: [.github/workflows/winget-probe.yml]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Install winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-PackageProvider -Name NuGet -Force -Scope AllUsers | Out-Null
+          Install-Module Microsoft.WinGet.Client -Force -Scope AllUsers -Repository PSGallery
+          Repair-WinGetPackageManager -AllUsers -Latest -Force
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+          $wg = Get-Command winget -ErrorAction SilentlyContinue
+          if (-not $wg) {
+            $wg = Get-ChildItem "$env:ProgramFiles\WindowsApps" -Recurse -Filter winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          "winget path: $($wg.Source ?? $wg.FullName)"
+      - name: Install 7-Zip with winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User') + ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          $version = (winget --version).Trim()
+          winget install --id 7zip.7zip -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $exe = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+          $ok = Test-Path $exe
+          if ($ok) { & $exe i | Select-Object -First 2 }
+          "WINGET-PROBE: winget $version auf ${{ matrix.os }} nutzbar, 7-Zip installiert $(if ($ok) {'ja'} else {'nein'})"
+          if (-not $ok) { exit 1 }
