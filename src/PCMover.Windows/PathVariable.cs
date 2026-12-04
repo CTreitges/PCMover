@@ -12,15 +12,17 @@ internal static class PathVariable
     private const string UserKey = "Environment";
     private const string MachineKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 
-    public static (string Raw, RegistryValueKind Kind) Read(EnvironmentVariableTarget target)
+    /// <summary>Raw is "" if there is no PATH yet, null if the value exists but is not text (then it must not be touched).</summary>
+    public static (string? Raw, RegistryValueKind Kind) Read(EnvironmentVariableTarget target)
     {
         using var key = Open(target, writable: false);
-        if (key?.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string raw)
+        var value = key?.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if (value is null)
         {
             return ("", RegistryValueKind.ExpandString);
         }
-        var kind = key.GetValueKind("Path");
-        return (raw, kind is RegistryValueKind.String or RegistryValueKind.ExpandString ? kind : RegistryValueKind.ExpandString);
+        var kind = key!.GetValueKind("Path");
+        return value is string raw && kind is RegistryValueKind.String or RegistryValueKind.ExpandString ? (raw, kind) : (null, kind);
     }
 
     public static void Write(EnvironmentVariableTarget target, string raw, RegistryValueKind kind)

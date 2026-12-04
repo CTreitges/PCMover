@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Security.Principal;
 using System.Text;
 using PCMover.Core.Jobs;
@@ -244,8 +245,15 @@ public static class WindowsImporter
             // Raw registry text, not Environment.Get/SetEnvironmentVariable: that API expands %VAR% entries on read and
             // writes REG_SZ, which would freeze the target's whole PATH (review t3-1).
             var (current, kind) = PathVariable.Read(target);
+            if (current is null)
+            {
+                notes.Add($"PATH {group.Key} nicht geändert: der Wert hat den Typ {kind} statt Text");
+                continue;
+            }
             var folders = group.Select(entry => PathGuard.Resolve(installDirectory, entry.RelativeToInstall));
-            var (extended, added) = PathList.Append(current, folders, Environment.ExpandEnvironmentVariables);
+            // Windows expands %VAR% only in a REG_EXPAND_SZ PATH; in a REG_SZ PATH the text is meant literally.
+            Func<string, string> expand = kind == RegistryValueKind.ExpandString ? Environment.ExpandEnvironmentVariables : entry => entry;
+            var (extended, added) = PathList.Append(current, folders, expand);
             if (added == 0)
             {
                 continue;

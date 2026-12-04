@@ -26,8 +26,11 @@ function Get-RawPath([string] $Scope) {
     }
 }
 $userPath = (Get-RawPath User).Value
-$dummies = @('C:\PCMoverFremd1', 'C:\PCMoverFremd2', '%PCMOVER_FREMD%\bin')
+$dummies = @('C:\PCMoverFremd1', 'C:\PCMoverFremd2', '%SystemRoot%\PCMoverFremd3')
 Set-ItemProperty $pathKeys.User -Name Path -Type ExpandString -Value ((($userPath, ($dummies -join ';')) -join ';').Trim(';'))
+# A real PC has %SystemRoot% entries in its system PATH (the runner has none). With one, the import must keep it raw
+# and keep REG_EXPAND_SZ; without, Windows Installer (PuTTY's MSI) writes REG_SZ by itself (run 47267604137).
+Set-ItemProperty $pathKeys.Machine -Name Path -Type ExpandString -Value ((Get-RawPath Machine).Value.TrimEnd(';') + ';%SystemRoot%\PCMoverFremdSys')
 $machineBefore = Get-RawPath Machine
 $machinePathBefore = $machineBefore.Value -split ';' | Where-Object { $_ }
 
@@ -75,7 +78,7 @@ $watcher = Start-ThreadJob -ArgumentList $pathKeys.Machine, $watchStop {
         $key = Get-Item $KeyPath
         $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         $now = "$($key.GetValueKind('Path')), $(@($raw -split ';' | Where-Object { $_ }).Count) Einträge, mit % $(@($raw -split ';' | Where-Object { $_ -like '*%*' }).Count)"
-        if ($now -ne $last) { "PATH-WACHE $(Get-Date -Format 'HH:mm:ss.fff') System: $now"; $last = $now }
+        if ($now -ne $last) { "PATH-WACHE $(Get-Date -Format 'HH:mm:ss.fff') System: $now, msiexec $(@(Get-Process msiexec -ErrorAction SilentlyContinue).Count)"; $last = $now }
         Start-Sleep -Milliseconds 50
     }
 }

@@ -192,7 +192,7 @@ public sealed class RegistryIoTests : IDisposable
 /// </summary>
 public sealed class PathImportTests : IDisposable
 {
-    private const string ForeignEntry = @"%PCMOVER_TEST_ROOT%\tools";
+    private const string ForeignEntry = @"%SystemRoot%\PCMoverTestTools";
     private readonly RegistryKey _environment = Registry.CurrentUser.OpenSubKey("Environment", writable: true)!;
     private readonly object? _savedValue;
     private readonly RegistryValueKind _savedKind;
