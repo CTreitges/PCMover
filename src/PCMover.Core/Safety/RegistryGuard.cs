@@ -66,7 +66,8 @@ public static class RegistryGuard
     /// <summary>Normalizes long hive names (HKEY_CURRENT_USER) to short ones and trims separators.</summary>
     public static string Normalize(string keyPath)
     {
-        var path = keyPath.Trim().TrimEnd('\\').Replace('/', '\\');
+        // "/" is a normal character in registry key names (e.g. MIME types), not a separator.
+        var path = keyPath.Trim().TrimEnd('\\');
         (string Long, string Short)[] hives =
         [
             ("HKEY_CURRENT_USER", "HKCU"),
@@ -89,9 +90,20 @@ public static class RegistryGuard
     public static bool IsAllowed(string keyPath, out string reason)
     {
         var path = Normalize(keyPath);
-        if (path.Split('\\').Any(segment => segment == ".."))
+        var segments = path.Split('\\');
+        // .NET CreateSubKey drops empty parts ("Software\\Microsoft" becomes Software\Microsoft): check what is written.
+        if (segments.Any(segment => segment == ".." || segment.Length == 0 || segment.Trim().Length != segment.Length))
         {
-            reason = "ungültiger Schlüsselpfad";
+            reason = "ungültiger Schlüsselpfad (leerer Teil, Leerzeichen am Rand oder ..)";
+            return false;
+        }
+        var isClasses = segments[0].Equals("HKCR", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\Software\Classes\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\Software\WOW6432Node\Classes\", StringComparison.OrdinalIgnoreCase);
+        string[] handlerParts = ["shell", "shellex", "DropTarget", "DefaultIcon"];
+        if (isClasses && segments.Any(s => handlerParts.Contains(s, StringComparer.OrdinalIgnoreCase)))
+        {
+            reason = "Shell-Handler unter den Dateitypen (Öffnen-mit, Kontextmenü) werden nicht übernommen";
             return false;
         }
         var withSeparator = path + @"\";

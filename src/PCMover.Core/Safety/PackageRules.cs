@@ -88,44 +88,101 @@ public static class PackageRules
         PathGuard.IsSafeRelative(service.ExecutableRelativeToInstall, out _)
         && packaged.Contains(WinPath.Normalize(service.ExecutableRelativeToInstall));
 
+    /// <summary>A task may only run program files of the package (see <see cref="PrepareTaskXml"/>).</summary>
+    public static bool TaskRunsPackagedFiles(string taskXml, string? sourceInstallLocation, HashSet<string> packaged) =>
+        PrepareTaskXml(taskXml, sourceInstallLocation, @"C:\PCMoverCheck", packaged) is not null;
+
     /// <summary>
-    /// A task may only run program files of the package. The commands are read from the task XML itself, which is
-    /// what Windows runs; COM handler actions are always external.
+    /// Returns the task XML exactly as it will be registered, or null if it runs anything but program files of the
+    /// package. Commands are read from the parsed XML (entities and "/" decoded, as Windows reads them) and then
+    /// written back as absolute paths into the imported install folder, so the checked text is the registered text
+    /// (review round 2). COM handler actions are never allowed; the user ID of the source PC is removed.
     /// </summary>
-    public static bool TaskRunsPackagedFiles(string taskXml, string? sourceInstallLocation, HashSet<string> packaged)
+    public static string? PrepareTaskXml(string taskXml, string? sourceInstallLocation, string targetInstallDirectory, HashSet<string> packaged)
     {
         if (sourceInstallLocation is null)
         {
-            return false;
+            return null;
         }
         XDocument doc;
         try
         {
-            doc = XDocument.Parse(taskXml);
+            doc = XDocument.Parse(taskXml, LoadOptions.PreserveWhitespace);
         }
         catch (XmlException)
         {
-            return false;
+            return null;
         }
         var actions = doc.Descendants().Where(e => e.Name.LocalName == "Actions").Elements().ToList();
         if (actions.Count == 0 || actions.Any(a => a.Name.LocalName != "Exec"))
         {
-            return false;
+            return null;
         }
         foreach (var exec in actions)
         {
-            var command = exec.Elements().FirstOrDefault(e => e.Name.LocalName == "Command")?.Value.Trim().Trim('"');
-            if (string.IsNullOrEmpty(command))
+            var commandElement = exec.Elements().FirstOrDefault(e => e.Name.LocalName == "Command");
+            var command = commandElement?.Value.Trim().Trim('"');
+            if (commandElement is null || string.IsNullOrEmpty(command) || command.Contains('%'))
             {
-                return false;
+                return null;
             }
             var relative = WinPath.RelativeIfBelow(sourceInstallLocation, command);
-            if (relative is null || !packaged.Contains(relative))
+            if (relative is null || !PathGuard.IsSafeRelative(relative, out _) || !packaged.TryGetValue(relative, out var packagedFile))
             {
-                return false;
+                return null;
             }
+            // Spelling of the packaged file, so the registered command names exactly the imported file.
+            commandElement.Value = $"\"{WinPath.Normalize(targetInstallDirectory)}\\{packagedFile}\"";
         }
-        return true;
+        doc.Descendants().Where(e => e.Name.LocalName == "UserId").Remove();
+        return doc.Declaration is null ? doc.ToString(SaveOptions.DisableFormatting) : doc.Declaration + doc.ToString(SaveOptions.DisableFormatting);
+    }
+
+    /// <summary>Task folder and name: no \Microsoft\ folders (Windows' own tasks), no path tricks in the name.</summary>
+    public static string? CheckTaskPlace(TaskEntry task)
+    {
+        var folder = task.TaskPath.Replace('/', '\\');
+        if (!folder.StartsWith('\\') || folder.Split('\\').Any(s => s is ".." or "."))
+        {
+            return $"Aufgabenordner „{task.TaskPath}“ ist ungültig";
+        }
+        if (folder.StartsWith(@"\Microsoft", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Aufgabenordner „{task.TaskPath}“ gehört Windows";
+        }
+        if (task.Name.Length == 0 || task.Name.IndexOfAny(['\\', '/', '"', '<', '>', '|', ':', '*', '?']) >= 0 || task.Name.Trim() != task.Name)
+        {
+            return $"Aufgabenname „{task.Name}“ ist ungültig";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A registry root from the manifest counts only if it belongs to this program (review round 2): the last key part
+    /// is one of the program's names, an uninstall entry carries the program's DisplayName, HKCR\Applications\x.exe
+    /// names a program file of the package.
+    /// </summary>
+    public static bool RootBelongsToProgram(string root, PackageManifest manifest, IEnumerable<RegistryDump> dumps, HashSet<string> packaged)
+    {
+        var path = RegistryGuard.Normalize(root);
+        if (!RegistryGuard.IsAllowedRoot(path, out _))
+        {
+            return false;
+        }
+        var parts = path.Split('\\');
+        var last = parts[^1];
+        if (parts[0].Equals("HKCR", StringComparison.OrdinalIgnoreCase))
+        {
+            return packaged.Any(p => Path.GetFileName(p.Replace('\\', '/')).Equals(last, StringComparison.OrdinalIgnoreCase));
+        }
+        if (path.Contains(@"\CurrentVersion\Uninstall\", StringComparison.OrdinalIgnoreCase))
+        {
+            return dumps.SelectMany(d => d.Keys)
+                .Where(k => RegistryGuard.Normalize(k.Path).Equals(path, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(k => k.Values)
+                .Any(v => v.Name.Equals("DisplayName", StringComparison.OrdinalIgnoreCase) && v.Data.Trim().Equals(manifest.ProgramName.Trim(), StringComparison.OrdinalIgnoreCase));
+        }
+        return ProgramKeywords.From(manifest.ProgramName).Matches(last);
     }
 }
 

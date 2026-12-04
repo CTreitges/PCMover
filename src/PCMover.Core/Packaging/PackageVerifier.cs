@@ -12,7 +12,16 @@ public static class PackageVerifier
 {
     /// <param name="ExternalCommands">Services ("Dienst X") and tasks ("Aufgabe \Path\Name") that run something
     /// other than a program file of the package; the import creates them only with explicit permission.</param>
-    public sealed record Report(IReadOnlyList<string> Errors, IReadOnlyList<string> BlockedRegistryKeys, IReadOnlyList<string> ExternalCommands)
+    /// <param name="RegistryDumps">The checked registry dumps; the import writes these, it does not read the files again.</param>
+    /// <param name="ProgramRegistryRoots">Manifest roots that belong to this program; keys outside them are blocked.</param>
+    /// <param name="TaskXml">Checked task XML per task label, as read once from the package.</param>
+    public sealed record Report(
+        IReadOnlyList<string> Errors,
+        IReadOnlyList<string> BlockedRegistryKeys,
+        IReadOnlyList<string> ExternalCommands,
+        IReadOnlyList<RegistryDump> RegistryDumps,
+        IReadOnlyList<string> ProgramRegistryRoots,
+        IReadOnlyDictionary<string, string> TaskXml)
     {
         public bool Ok => Errors.Count == 0;
 
@@ -83,32 +92,32 @@ public static class PackageVerifier
             }
         }
 
-        foreach (var root in manifest.RegistryRoots)
-        {
-            if (!RegistryGuard.IsAllowedRoot(root, out var reason))
-            {
-                blocked.Add($"{RegistryGuard.Normalize(root)} ({reason})");
-            }
-        }
+        // Registry and task files are read once: the checked bytes are the bytes the import uses (no second read).
+        var dumps = new List<RegistryDump>();
         foreach (var registryFile in manifest.RegistryFiles)
         {
-            var path = ResolveMetaFile(packageDirectory, manifest, registryFile, errors);
-            if (path is null)
+            var content = await ReadVerifiedAsync(packageDirectory, manifest, registryFile, errors, cancellationToken).ConfigureAwait(false);
+            if (content is not null)
             {
-                continue;
+                dumps.Add(System.Text.Json.JsonSerializer.Deserialize<RegistryDump>(content, ManifestStore.JsonOptions) ?? new RegistryDump());
             }
-            if (!await MetaHashMatchesAsync(manifest, registryFile, path, cancellationToken).ConfigureAwait(false))
+        }
+        var packaged = PackageRules.PackagedProgramFiles(manifest);
+        var programRoots = new List<string>();
+        foreach (var root in manifest.RegistryRoots)
+        {
+            if (PackageRules.RootBelongsToProgram(root, manifest, dumps, packaged))
             {
-                errors.Add($"Prüfsumme falsch (Datei nach dem Export verändert): {registryFile}");
-                continue;
+                programRoots.Add(RegistryGuard.Normalize(root));
             }
-            var dump = ManifestStore.ReadJson<RegistryDump>(path);
+        }
+        foreach (var dump in dumps)
+        {
             blocked.AddRange(dump.Keys
-                .Where(k => !RegistryGuard.IsAllowed(k.Path, manifest.RegistryRoots, out _))
+                .Where(k => !RegistryGuard.IsAllowed(k.Path, programRoots, out _))
                 .Select(k => RegistryGuard.Normalize(k.Path)));
         }
 
-        var packaged = PackageRules.PackagedProgramFiles(manifest);
         foreach (var service in manifest.Services)
         {
             if (service.ServiceType is 1 or 2)
@@ -120,10 +129,16 @@ public static class PackageVerifier
                 external.Add(Report.ServiceLabel(service));
             }
         }
+        var taskXml = new Dictionary<string, string>();
         foreach (var task in manifest.ScheduledTasks)
         {
             if (task.XmlFile.Length == 0)
             {
+                continue;
+            }
+            if (PackageRules.CheckTaskPlace(task) is { } placeError)
+            {
+                errors.Add(placeError);
                 continue;
             }
             if (!PathGuard.IsSafeRelative(task.XmlFile, out var reason))
@@ -131,17 +146,12 @@ public static class PackageVerifier
                 errors.Add($"Aufgabe {task.Name}: {reason}");
                 continue;
             }
-            var path = ResolveMetaFile(packageDirectory, manifest, task.XmlFile, errors);
-            if (path is null)
+            var xml = await ReadVerifiedAsync(packageDirectory, manifest, task.XmlFile, errors, cancellationToken).ConfigureAwait(false);
+            if (xml is null)
             {
                 continue;
             }
-            if (!await MetaHashMatchesAsync(manifest, task.XmlFile, path, cancellationToken).ConfigureAwait(false))
-            {
-                errors.Add($"Aufgaben-Datei wurde verändert: {task.XmlFile}");
-                continue;
-            }
-            var xml = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            taskXml[Report.TaskLabel(task)] = xml;
             if (!PackageRules.TaskRunsPackagedFiles(xml, manifest.InstallLocation, packaged))
             {
                 external.Add(Report.TaskLabel(task));
@@ -154,7 +164,25 @@ public static class PackageVerifier
                 errors.Add($"PATH-Eintrag „{entry.RelativeToInstall}“: {reason}");
             }
         }
-        return new Report(errors, blocked, external);
+        return new Report(errors, blocked, external, dumps, programRoots, taskXml);
+    }
+
+    /// <summary>Reads a registry or task file once and returns its text only if its hash matches the manifest.</summary>
+    private static async Task<string?> ReadVerifiedAsync(string packageDirectory, PackageManifest manifest, string relative, List<string> errors, CancellationToken cancellationToken)
+    {
+        var path = ResolveMetaFile(packageDirectory, manifest, relative, errors);
+        if (path is null)
+        {
+            return null;
+        }
+        var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        if (!manifest.MetaFileHashes.TryGetValue(relative, out var expected) || !actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"Prüfsumme falsch (Datei nach dem Export verändert): {relative}");
+            return null;
+        }
+        return new StreamReader(new MemoryStream(bytes), detectEncodingFromByteOrderMarks: true).ReadToEnd();
     }
 
     private static string? ResolveMetaFile(string packageDirectory, PackageManifest manifest, string relative, List<string> errors)
@@ -173,15 +201,5 @@ public static class PackageVerifier
             errors.Add(ex.Message);
         }
         return null;
-    }
-
-    private static async Task<bool> MetaHashMatchesAsync(PackageManifest manifest, string relative, string path, CancellationToken cancellationToken)
-    {
-        if (!manifest.MetaFileHashes.TryGetValue(relative, out var expected))
-        {
-            return false;
-        }
-        var actual = await FileCopier.HashAsync(path, null, cancellationToken).ConfigureAwait(false);
-        return actual.Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 }

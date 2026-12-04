@@ -1,10 +1,12 @@
+using System.Text.RegularExpressions;
+
 namespace PCMover.Core.Safety;
 
 /// <summary>
 /// Keeps relative paths from a package inside their root folder (threat T2: path escape).
 /// Accepts both \ and / as separators, so packages made on Windows are checked the same way in tests on Linux.
 /// </summary>
-public static class PathGuard
+public static partial class PathGuard
 {
     public static bool IsSafeRelative(string relative, out string reason)
     {
@@ -23,6 +25,7 @@ public static class PathGuard
             reason = "Laufwerksangabe oder Datenstrom im Pfad";
             return false;
         }
+        // Check the path the way Windows will read it (review round 2: "Windows.\System32" became C:\Windows\System32).
         foreach (var segment in relative.Split('\\', '/'))
         {
             if (segment == "..")
@@ -30,9 +33,24 @@ public static class PathGuard
                 reason = "Pfad verlässt den Zielordner (..)";
                 return false;
             }
-            if (segment.Length > 0 && segment.Trim().Length == 0)
+            if (segment.Trim().Length == 0 || segment == ".")
             {
                 reason = "leerer Pfadteil";
+                return false;
+            }
+            if (segment.EndsWith('.') || segment.EndsWith(' ') || segment.StartsWith(' '))
+            {
+                reason = "Pfadteil endet mit Punkt oder Leerzeichen (Windows würde ihn umdeuten)";
+                return false;
+            }
+            if (ShortName().IsMatch(segment))
+            {
+                reason = "Kurzname (8.3) im Pfad";
+                return false;
+            }
+            if (DeviceName().IsMatch(segment))
+            {
+                reason = "Gerätename im Pfad";
                 return false;
             }
         }
@@ -77,6 +95,14 @@ public static class PathGuard
         var prefix = r.EndsWith(Path.DirectorySeparatorChar) ? r : r + Path.DirectorySeparatorChar;
         return p.StartsWith(prefix, comparison) ? p[prefix.Length..] : null;
     }
+
+    // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.
+    [GeneratedRegex(@"~\d", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortName();
+
+    // CON, PRN, AUX, NUL, COM1–9, LPT1–9, also with an extension (nul.txt): Windows opens the device.
+    [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceName();
 }
 
 /// <summary>The package would write outside its allowed places or was changed after the export.</summary>
