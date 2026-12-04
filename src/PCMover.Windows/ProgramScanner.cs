@@ -44,7 +44,16 @@ public static class ProgramScanner
                 program.UninstallKey = label == @"HKLM\Software\WOW6432Node"
                     ? $@"{label}\Microsoft\Windows\CurrentVersion\Uninstall\{subName}"
                     : $@"{label}\{UninstallPath}\{subName}";
-                Complete(program, winget, services);
+                try
+                {
+                    Complete(program, winget, services);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    // One odd entry must not stop the whole list.
+                    program.Rating = Portability.Red;
+                    program.RatingReasons = [$"konnte nicht geprüft werden: {ex.Message}"];
+                }
                 programs[program.Name] = program;
             }
         }

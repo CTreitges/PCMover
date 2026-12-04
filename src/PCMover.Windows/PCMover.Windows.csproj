@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\PCMover.Core\PCMover.Core.csproj" />
+    <InternalsVisibleTo Include="PCMover.Windows.Tests" />
   </ItemGroup>
 </Project>

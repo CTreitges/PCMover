@@ -46,6 +46,16 @@ public class PathGuardTests
         Assert.Equal(Path.Combine("a", "b"), PathGuard.RelativeIfBelow(root, Path.Combine(root, "a", "b")));
         Assert.Null(PathGuard.RelativeIfBelow(root, root + "-other"));
     }
+
+    [Fact]
+    public void RelativeIfBelowWorksForDriveRoots()
+    {
+        // Regression: C:\ (or /) already ends with a separator; C:\Miniconda was "not below C:\".
+        var driveRoot = Path.GetPathRoot(Path.GetTempPath())!;
+        var child = Path.Combine(driveRoot, "Miniconda");
+        Assert.Equal("Miniconda", PathGuard.RelativeIfBelow(driveRoot, child));
+        Assert.Equal("", PathGuard.RelativeIfBelow(driveRoot, driveRoot));
+    }
 }
 
 public class RegistryGuardTests

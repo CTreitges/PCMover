@@ -73,7 +73,8 @@ public static class PathGuard
         {
             return "";
         }
-        var prefix = r + Path.DirectorySeparatorChar;
+        // A drive root (C:\ or /) keeps its separator after trimming; do not add a second one.
+        var prefix = r.EndsWith(Path.DirectorySeparatorChar) ? r : r + Path.DirectorySeparatorChar;
         return p.StartsWith(prefix, comparison) ? p[prefix.Length..] : null;
     }
 }

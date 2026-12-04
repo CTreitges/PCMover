@@ -72,7 +72,8 @@ $checks['PuTTY'] = @{
     Settings = (Get-ItemProperty 'HKCU:\Software\SimonTatham\PuTTY\Sessions\pcmover-marker' -ErrorAction SilentlyContinue).HostName -eq 'pcmover-marker.example'
 }
 $checks['WinMerge'] = @{
-    Start = Test-ProgramStarts "$env:ProgramFiles\WinMerge\WinMergeU.exe"
+    # winget picks the per-user installer of WinMerge (%LOCALAPPDATA%\Programs), older setups use Program Files.
+    Start = Test-ProgramStarts (@("$env:LOCALAPPDATA\Programs\WinMerge\WinMergeU.exe", "$env:ProgramFiles\WinMerge\WinMergeU.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1)
     Settings = (Get-ItemProperty 'HKCU:\Software\Thingamahoochie\WinMerge\Settings' -ErrorAction SilentlyContinue).PCMoverMarker -eq 'PCMOVER-MARKER-WINMERGE'
 }
 # Test App: started from PATH (proves the PATH entry), reads its own registry and AppData settings.

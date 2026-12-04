@@ -35,7 +35,7 @@ function New-UninstallEntry([string] $KeyName, [string] $DisplayName, [string] $
 
 # Starts a GUI program, waits, and reports whether it is still running (= started fine).
 function Test-ProgramStarts([string] $Exe, [string[]] $Arguments = @(), [int] $Seconds = 6) {
-    if (-not (Test-Path $Exe)) { return $false }
+    if (-not $Exe -or -not (Test-Path $Exe)) { return $false }
     $p = if ($Arguments.Count) { Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $Exe -PassThru }
     Start-Sleep -Seconds $Seconds
     $alive = -not $p.HasExited

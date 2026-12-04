@@ -1,0 +1,127 @@
+using Microsoft.Win32;
+using PCMover.Core.Model;
+using PCMover.Windows;
+
+namespace PCMover.Windows.Tests;
+
+public class ServiceScannerTests
+{
+    [Theory]
+    [InlineData("\"C:\\Program Files\\Foo\\svc.exe\" -run", "C:\\Program Files\\Foo\\svc.exe", "-run")]
+    [InlineData("C:\\Program Files\\Foo\\svc.exe -k netsvcs", "C:\\Program Files\\Foo\\svc.exe", "-k netsvcs")]
+    [InlineData("C:\\Tools\\svc.exe", "C:\\Tools\\svc.exe", null)]
+    public void SplitsCommandLines(string command, string exe, string? args) =>
+        Assert.Equal((exe, args), ServiceScanner.SplitCommand(command));
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(16, false)]
+    [InlineData(32, false)]
+    public void RecognizesDrivers(int type, bool driver) => Assert.Equal(driver, ServiceScanner.IsDriver(type));
+}
+
+public class ImporterRuleTests
+{
+    [Theory]
+    [InlineData(@"HKCU\Software\VideoLAN", true, true)]
+    [InlineData(@"HKLM\Software\VideoLAN", true, false)]
+    [InlineData(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo", true, false)]
+    [InlineData(@"HKLM\Software\VideoLAN", false, true)]
+    public void SettingsOnlyWritesUserKeysOnly(string key, bool settingsOnly, bool expected) =>
+        Assert.Equal(expected, WindowsImporter.IncludeKey(key, settingsOnly));
+
+    [Fact]
+    public void TaskXmlLosesForeignUserId()
+    {
+        const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";
+        var prepared = ShellItems.PrepareTaskXmlForImport(xml);
+        Assert.DoesNotContain("UserId", prepared);
+        Assert.Contains("<LogonType>InteractiveToken</LogonType>", prepared);
+    }
+}
+
+public class WindowsRootsTests
+{
+    [Fact]
+    public void ProgramFilesPathsSplitIntoRootAndRest()
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Foo", "bin");
+        var (root, relative, known) = WindowsRoots.Split(path);
+        Assert.Equal(KnownRoot.ProgramFiles, root);
+        Assert.Equal(Path.Combine("Foo", "bin"), relative);
+        Assert.True(known);
+        Assert.Equal(path, Path.Combine(WindowsRoots.Resolve(root), relative));
+    }
+
+    [Fact]
+    public void OtherFoldersFallBackToTheSystemDrive()
+    {
+        var (root, relative, known) = WindowsRoots.Split(@"C:\Tools\Foo");
+        Assert.Equal(KnownRoot.SystemDrive, root);
+        Assert.Equal(@"Tools\Foo", relative);
+        Assert.False(known);
+    }
+}
+
+public sealed class RegistryIoTests : IDisposable
+{
+    private readonly string _keyName = $@"Software\PCMoverTests\{Guid.NewGuid():N}";
+
+    public void Dispose() => Registry.CurrentUser.DeleteSubKeyTree(_keyName, throwOnMissingSubKey: false);
+
+    [Fact]
+    public void ExportAndImportKeepAllValueKindsAndForeignValues()
+    {
+        using (var key = Registry.CurrentUser.CreateSubKey(_keyName))
+        {
+            key.SetValue("Text", "hallo");
+            key.SetValue("Expand", "%TEMP%\\x", RegistryValueKind.ExpandString);
+            key.SetValue("Multi", new[] { "a", "b" });
+            key.SetValue("Dword", unchecked((int)0xFFFFFFFF), RegistryValueKind.DWord);
+            key.SetValue("Qword", long.MaxValue, RegistryValueKind.QWord);
+            key.SetValue("Bin", new byte[] { 1, 2, 3 });
+            key.CreateSubKey("Child").SetValue("", "default");
+        }
+        var dump = new RegistryDump();
+        RegistryIo.ExportTree($@"HKCU\{_keyName}", dump);
+        Assert.Equal(2, dump.Keys.Count);
+
+        // Target state: the key exists with other values and one changed value.
+        Registry.CurrentUser.DeleteSubKeyTree(_keyName);
+        using (var key = Registry.CurrentUser.CreateSubKey(_keyName))
+        {
+            key.SetValue("Fremd", "bleibt");
+            key.SetValue("Text", "alt");
+        }
+        var backup = new RegistryDump();
+        var (written, blocked) = RegistryIo.Import(dump, _ => true, isAdmin: false, backup);
+
+        Assert.Equal(2, written);
+        Assert.Empty(blocked);
+        using var result = Registry.CurrentUser.OpenSubKey(_keyName)!;
+        Assert.Equal("bleibt", result.GetValue("Fremd"));
+        Assert.Equal("hallo", result.GetValue("Text"));
+        Assert.Equal("%TEMP%\\x", result.GetValue("Expand", null, RegistryValueOptions.DoNotExpandEnvironmentNames));
+        Assert.Equal(new[] { "a", "b" }, (string[])result.GetValue("Multi")!);
+        Assert.Equal(unchecked((int)0xFFFFFFFF), result.GetValue("Dword"));
+        Assert.Equal(long.MaxValue, result.GetValue("Qword"));
+        Assert.Equal(new byte[] { 1, 2, 3 }, (byte[])result.GetValue("Bin")!);
+        Assert.Equal("default", result.OpenSubKey("Child")!.GetValue(""));
+        Assert.Contains(backup.Keys.SelectMany(k => k.Values), v => v.Name == "Text" && v.Data == "alt");
+    }
+
+    [Fact]
+    public void BlockedKeysAreNotWritten()
+    {
+        var dump = new RegistryDump
+        {
+            Keys = [new RegistryKeyDump { Path = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", Values = [new RegistryValueDump { Name = "PCMoverTestEvil", Data = "x" }] }],
+        };
+        var (written, blocked) = RegistryIo.Import(dump, _ => true, isAdmin: false, new RegistryDump());
+        Assert.Equal(0, written);
+        Assert.Single(blocked);
+        using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+        Assert.Null(run?.GetValue("PCMoverTestEvil"));
+    }
+}
