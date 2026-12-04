@@ -13,6 +13,16 @@ public class ServiceScannerTests
     public void SplitsCommandLines(string command, string exe, string? args) =>
         Assert.Equal((exe, args), ServiceScanner.SplitCommand(command));
 
+    [Fact]
+    public void DriverPathWithSpacesStaysWhole()
+    {
+        // Regression: sc create type= kernel stores \??\C:\Program Files\...\x.sys unquoted; it was cut at the space.
+        var (exe, args) = ServiceScanner.ParseImagePath(@"\??\C:\Program Files\PCMoverTestDriver\pcmover-test.sys", 1);
+        Assert.Equal(@"C:\Program Files\PCMoverTestDriver\pcmover-test.sys", exe);
+        Assert.Null(args);
+        Assert.Equal(@"C:\Program Files\Foo\svc.exe", ServiceScanner.ParseImagePath(@"""C:\Program Files\Foo\svc.exe"" -x", 16).Executable);
+    }
+
     [Theory]
     [InlineData(1, true)]
     [InlineData(2, true)]

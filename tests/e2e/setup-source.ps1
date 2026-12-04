@@ -45,6 +45,22 @@ $action = New-ScheduledTaskAction -Execute "$svc\pcmover-testapp.exe" -Argument 
 $trigger = New-ScheduledTaskTrigger -Daily -At 3am
 Register-ScheduledTask -TaskName 'PCMoverTestTask' -Action $action -Trigger $trigger -Description 'PCMover E2E' | Out-Null
 
+# Realistic amounts of data, so the parallel-vs-serial time comparison measures copying, not start-up.
+function New-DataFile([string] $Path, [int] $MegaBytes) {
+    New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+    $chunk = [byte[]]::new(1MB); [Random]::new(42).NextBytes($chunk)
+    $stream = [IO.File]::Create($Path)
+    try { for ($i = 0; $i -lt $MegaBytes; $i++) { $stream.Write($chunk, 0, $chunk.Length) } } finally { $stream.Dispose() }
+}
+New-DataFile "$app\data\content.bin" 150
+New-DataFile "$env:APPDATA\PCMoverTestApp\cache\cache.bin" 100
+New-DataFile "$svc\data\content.bin" 150
+
+# Where do the winget programs say they are installed? (diagnosis for the install folder detection)
+Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -match '^(Notepad\+\+|VLC|PuTTY|WinMerge)' } |
+    ForEach-Object { "UNINSTALL $($_.DisplayName) | InstallLocation=$($_.InstallLocation) | DisplayIcon=$($_.DisplayIcon) | UninstallString=$($_.UninstallString)" }
+
 # Red case: a program with a kernel driver service (the driver file does not need to exist).
 $drv = "$env:ProgramFiles\PCMoverTestDriver"
 New-Item -ItemType Directory -Force $drv | Out-Null

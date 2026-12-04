@@ -54,7 +54,7 @@ $parallel = Get-Content "$OutDir.json" | ConvertFrom-Json
 $factor = [math]::Round($parallel.seconds / $serial.seconds, 2)
 $done = @($parallel.jobs | Where-Object state -eq 'Completed').Count
 $monotonic = if ($parallel.monotonic -and $serial.monotonic) { 'ja' } else { 'nein' }
-"PARALLEL-CHECK: $done Programme, max gleichzeitig $($parallel.maxConcurrency), parallel $([math]::Round($parallel.seconds)) s, seriell $([math]::Round($serial.seconds)) s, Faktor $($factor.ToString([cultureinfo]::GetCultureInfo('de-DE'))), Fortschritt monoton $monotonic, Ende $([math]::Round($parallel.finalPercent)), Meldungen $($parallel.updates)"
+"PARALLEL-CHECK: $done Programme, max gleichzeitig $($parallel.maxConcurrency), parallel $([math]::Round($parallel.seconds, 1)) s, seriell $([math]::Round($serial.seconds, 1)) s, Faktor $($factor.ToString([cultureinfo]::GetCultureInfo('de-DE'))), Fortschritt monoton $monotonic, Ende $([math]::Round($parallel.finalPercent)), Meldungen $($parallel.updates)"
 & $Cli check --from $OutDir | Out-Host
 if ($serialExit -ne 0 -or $parallelExit -ne 0 -or $wrong.Count -gt 0 -or -not $redRefused) { exit 1 }
 exit 0

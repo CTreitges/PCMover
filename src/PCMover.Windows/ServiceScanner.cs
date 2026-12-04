@@ -26,8 +26,8 @@ public static class ServiceScanner
                 }
                 var type = key.GetValue("Type") is int t ? t : 0;
                 var start = key.GetValue("Start") is int s ? s : 3;
-                var (exe, args) = SplitCommand(Environment.ExpandEnvironmentVariables(imagePath));
-                list.Add(new ServiceInfo(name, key.GetValue("DisplayName") as string, NormalizeDriverPath(exe), args, type, start));
+                var (exe, args) = ParseImagePath(imagePath, type);
+                list.Add(new ServiceInfo(name, key.GetValue("DisplayName") as string, exe, args, type, start));
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
             {
@@ -68,6 +68,21 @@ public static class ServiceScanner
         }
         var space = text.IndexOf(' ');
         return space < 0 ? (text, null) : (text[..space], text[(space + 1)..].Trim());
+    }
+
+    /// <summary>
+    /// Executable and arguments of a service. Driver paths have no arguments and are often unquoted with spaces
+    /// (\??\C:\Program Files\x.sys), so they are never split.
+    /// </summary>
+    internal static (string Executable, string? Arguments) ParseImagePath(string imagePath, int type)
+    {
+        var expanded = Environment.ExpandEnvironmentVariables(imagePath);
+        if (IsDriver(type))
+        {
+            return (NormalizeDriverPath(expanded.Trim().Trim('"')), null);
+        }
+        var (exe, args) = SplitCommand(expanded);
+        return (NormalizeDriverPath(exe), args);
     }
 
     // Driver paths often look like \SystemRoot\System32\drivers\x.sys or System32\drivers\x.sys.
