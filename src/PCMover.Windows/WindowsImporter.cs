@@ -241,26 +241,19 @@ public static class WindowsImporter
                 notes.Add("System-PATH nicht geändert: Programmordner liegt im Benutzerprofil");
                 continue;
             }
-            var current = Environment.GetEnvironmentVariable("Path", target) ?? "";
-            var entries = current.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList();
-            var added = 0;
-            foreach (var entry in group)
-            {
-                var path = PathGuard.Resolve(installDirectory, entry.RelativeToInstall);
-                if (!entries.Any(e => string.Equals(Path.TrimEndingDirectorySeparator(e.Trim('"')), Path.TrimEndingDirectorySeparator(path), StringComparison.OrdinalIgnoreCase)))
-                {
-                    entries.Add(path);
-                    added++;
-                }
-            }
+            // Raw registry text, not Environment.Get/SetEnvironmentVariable: that API expands %VAR% entries on read and
+            // writes REG_SZ, which would freeze the target's whole PATH (review t3-1).
+            var (current, kind) = PathVariable.Read(target);
+            var folders = group.Select(entry => PathGuard.Resolve(installDirectory, entry.RelativeToInstall));
+            var (extended, added) = PathList.Append(current, folders, Environment.ExpandEnvironmentVariables);
             if (added == 0)
             {
                 continue;
             }
             Directory.CreateDirectory(backupDirectory);
-            File.WriteAllText(Path.Combine(backupDirectory, $"PATH_{group.Key}_vorher.txt"), current, Encoding.UTF8);
-            // Only appends: every entry that was there before stays, in the same order.
-            Environment.SetEnvironmentVariable("Path", string.Join(';', entries), target);
+            File.WriteAllText(Path.Combine(backupDirectory, $"PATH_{group.Key}_vorher.txt"), current, new UTF8Encoding(false));
+            // Only appends: the text that was there before stays byte-identical in front, value kind kept.
+            PathVariable.Write(target, extended, kind);
             log.Write(LogEvent.Copied, $"PATH {group.Key}", $"{added} Einträge ergänzt");
         }
     }
