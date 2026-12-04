@@ -86,7 +86,16 @@ internal static class Ui
 
     public static Button Button(string name, string text, EventHandler click)
     {
-        var button = new Button { Name = name, Text = text, AutoSize = true, Padding = new Padding(8, 2, 8, 2), Margin = new Padding(3, 3, 6, 3) };
+        var button = new Button
+        {
+            Name = name,
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(32, 27),
+            Padding = new Padding(8, 2, 8, 2),
+            Margin = new Padding(3, 3, 6, 3),
+        };
         button.Click += click;
         return button;
     }
@@ -94,8 +103,22 @@ internal static class Ui
     public static Label Label(string text, string name = "") =>
         new() { Name = name, Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
 
-    public static FlowLayoutPanel Bar() =>
-        new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(4) };
+    public static FlowLayoutPanel Bar(DockStyle dock = DockStyle.Top) =>
+        new() { Dock = dock, AutoSize = true, WrapContents = true, Padding = new Padding(4) };
+
+    /// <summary>Gives the lower panel (queue) a fixed share once the real size is known; the list gets the rest.</summary>
+    public static void KeepLowerHeight(SplitContainer split, int lower)
+    {
+        void Apply()
+        {
+            if (split.Height > lower + 120)
+            {
+                split.SplitterDistance = split.Height - lower - split.SplitterWidth;
+            }
+        }
+        split.HandleCreated += (_, _) => Apply();
+        split.SizeChanged += (_, _) => Apply();
+    }
 
     public static void ShowError(IWin32Window owner, string message) =>
         MessageBox.Show(owner, message, "PCMover", MessageBoxButtons.OK, MessageBoxIcon.Warning);

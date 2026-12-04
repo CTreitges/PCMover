@@ -37,16 +37,18 @@ internal sealed class ImportPanel : UserControl
         Dock = DockStyle.Fill;
 
         var bar = Ui.Bar();
-        _folder = new TextBox { Name = "TxtImportFolder", AccessibleName = "Paketordner", Width = 330, Margin = new Padding(3, 5, 3, 3) };
+        _folder = new TextBox { Name = "TxtImportFolder", AccessibleName = "Paketordner", Width = 460, Margin = new Padding(3, 5, 3, 3) };
         var browse = Ui.Button("BtnBrowseImport", "…", (_, _) => Browse());
         _load = Ui.Button("BtnLoad", "Pakete laden", async (_, _) => await LoadAsync());
-        _winget = new CheckBox { Name = "ChkWinget", Text = "winget verwenden", Checked = true, AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
+        _winget = new CheckBox { Name = "ChkWinget", Text = "winget verwenden", Checked = true, AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
         _fallback = new CheckBox { Name = "ChkFallback", Text = "Ohne winget: Datei-Klon versuchen", Checked = true, AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
         _external = new CheckBox { Name = "ChkExternal", Text = "Dienste/Aufgaben mit Befehlen außerhalb des Programms erlauben", AutoSize = true, Margin = new Padding(3, 7, 3, 3) };
         _import = Ui.Button("BtnImport", "Importieren", async (_, _) => await ImportAsync());
         _import.Font = new Font(_import.Font, FontStyle.Bold);
         _import.Enabled = false;
-        bar.Controls.AddRange([Ui.Label("Paketordner:"), _folder, browse, _load, _winget, _fallback, _external, _import]);
+        bar.Controls.AddRange([Ui.Label("Paketordner:"), _folder, browse, _load]);
+        var optionBar = Ui.Bar();
+        optionBar.Controls.AddRange([_winget, _fallback, _external, _import]);
 
         _list = new ListView
         {
@@ -58,12 +60,12 @@ internal sealed class ImportPanel : UserControl
             Dock = DockStyle.Fill,
             SmallImageList = Ui.LightIcons(16),
         };
-        _list.Columns.Add("Programm", 260);
-        _list.Columns.Add("Ampel", 70);
-        _list.Columns.Add("Version", 100);
-        _list.Columns.Add("winget-ID", 180);
-        _list.Columns.Add("Inhalt", 330);
-        _list.Columns.Add("Status", 330);
+        _list.Columns.Add("Programm", 240);
+        _list.Columns.Add("Ampel", 60);
+        _list.Columns.Add("Status", 300);
+        _list.Columns.Add("Version", 90);
+        _list.Columns.Add("winget-ID", 150);
+        _list.Columns.Add("Inhalt", 420);
         _list.ItemCheck += (_, e) =>
         {
             if (e.NewValue == CheckState.Checked && _list.Items[e.Index].Tag is PackageRow { CanImport: false })
@@ -93,13 +95,15 @@ internal sealed class ImportPanel : UserControl
         lower.Panel1.Controls.Add(queueBox);
         lower.Panel2.Controls.Add(reportBox);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 230 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, FixedPanel = FixedPanel.Panel2 };
         split.Panel1.Controls.Add(_list);
         split.Panel1.Controls.Add(_status);
         split.Panel2.Controls.Add(lower);
+        Ui.KeepLowerHeight(split, 280);
+        lower.SizeChanged += (_, _) => lower.SplitterDistance = Math.Max(lower.Panel1MinSize, lower.Width * 11 / 20);
         Controls.Add(split);
+        Controls.Add(optionBar);
         Controls.Add(bar);
-        HandleCreated += (_, _) => lower.SplitterDistance = lower.Width / 2;
     }
 
     public bool Busy => _queue.Running;
@@ -166,10 +170,10 @@ internal sealed class ImportPanel : UserControl
             var m = row.Manifest;
             var item = new ListViewItem(m?.ProgramName ?? row.Found.Name, (m?.Rating ?? Portability.Red).ToString()) { Tag = row };
             item.SubItems.Add(m is null ? "–" : ProgressText.Light(m.Rating));
+            item.SubItems.Add(row.StatusText);
             item.SubItems.Add(m?.DisplayVersion ?? "");
             item.SubItems.Add(m?.WingetId ?? (m is null ? "" : "– (Datei-Klon)"));
             item.SubItems.Add(row.Content);
-            item.SubItems.Add(row.StatusText);
             item.Checked = row.CanImport;
             if (!row.CanImport)
             {
@@ -238,7 +242,6 @@ internal sealed class ImportPanel : UserControl
             RunCancellation?.Dispose();
             RunCancellation = null;
             SetInputs(enabled: true);
-            _ = LoadAsync();
         }
     }
 
@@ -322,7 +325,7 @@ internal sealed class ImportPanel : UserControl
                 text.AppendLine($"    Hinweis: {note}");
             }
         }
-        return text.ToString().Replace("\n", Environment.NewLine, StringComparison.Ordinal);
+        return text.ToString();
     }
 
     private void SetInputs(bool enabled)

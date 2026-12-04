@@ -29,7 +29,9 @@ internal sealed class ConflictDialog : Form
         var question = new Label
         {
             Name = "ConflictQuestion",
-            Text = $"„{manifest.ProgramName}“ ist auf diesem PC schon installiert (als „{installedName}“). Was soll PCMover tun?",
+            Text = installedName.Equals(manifest.ProgramName, StringComparison.OrdinalIgnoreCase)
+                ? $"„{manifest.ProgramName}“ ist auf diesem PC schon installiert. Was soll PCMover tun?"
+                : $"„{manifest.ProgramName}“ ist auf diesem PC schon installiert (als „{installedName}“). Was soll PCMover tun?",
             AutoSize = true,
             MaximumSize = new Size(550, 0),
             Font = new Font(Font.FontFamily, 10, FontStyle.Bold),

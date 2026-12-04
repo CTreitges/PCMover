@@ -43,9 +43,10 @@ internal sealed class QueueView : UserControl
         header.Controls.Add(_totalText, 1, 1);
 
         _rows = new TableLayoutPanel { Name = prefix + "Rows", Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, Padding = new Padding(4, 0, 4, 4) };
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 230));
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
+        // Shares instead of fixed widths: the import shows the queue in half the window width.
+        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
+        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
+        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         scroller.Controls.Add(_rows);

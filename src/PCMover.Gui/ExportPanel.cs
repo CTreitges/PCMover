@@ -50,14 +50,17 @@ internal sealed class ExportPanel : UserControl
         {
             Name = "TxtExportFolder",
             AccessibleName = "Zielordner",
-            Width = 300,
+            Width = 380,
             Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCMover_Export"),
             Margin = new Padding(3, 5, 3, 3),
         };
         var browse = Ui.Button("BtnBrowseExport", "…", (_, _) => Browse());
         _export = Ui.Button("BtnExport", "Exportieren", async (_, _) => await ExportAsync());
         _export.Font = new Font(_export.Font, FontStyle.Bold);
-        bar.Controls.AddRange([_refresh, _showAll, Ui.Label("Gleichzeitig:"), _parallel, Ui.Label("Zielordner:"), _folder, browse, _export]);
+        bar.Controls.AddRange([_refresh, _showAll]);
+        // Order of the steps: tick programs above, then target and start below the list.
+        var startBar = Ui.Bar(DockStyle.Bottom);
+        startBar.Controls.AddRange([Ui.Label("Zielordner:"), _folder, browse, Ui.Label("Gleichzeitig:"), _parallel, _export]);
 
         _list = new ListView
         {
@@ -90,10 +93,12 @@ internal sealed class ExportPanel : UserControl
         queueFooter.Controls.Add(_openFolder);
         queueBox.Controls.Add(queueFooter);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 300 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, FixedPanel = FixedPanel.Panel2 };
         split.Panel1.Controls.Add(_list);
         split.Panel1.Controls.Add(_status);
+        split.Panel1.Controls.Add(startBar);
         split.Panel2.Controls.Add(queueBox);
+        Ui.KeepLowerHeight(split, 270);
 
         Controls.Add(split);
         Controls.Add(bar);
