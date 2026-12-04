@@ -86,14 +86,14 @@ public static class RegistryIo
     /// Writes allowed keys. Only values named in the dump are set; other values of the target key stay (data kept).
     /// The previous values go to <paramref name="backup"/>. Returns written and blocked key counts.
     /// </summary>
-    public static (int Written, List<string> Blocked) Import(RegistryDump dump, Func<string, bool> include, bool isAdmin, RegistryDump backup)
+    public static (int Written, List<string> Blocked) Import(RegistryDump dump, IReadOnlyList<string> programRoots, Func<string, bool> include, bool isAdmin, RegistryDump backup)
     {
         var written = 0;
         var blocked = new List<string>();
         foreach (var keyDump in dump.Keys)
         {
             var path = RegistryGuard.Normalize(keyDump.Path);
-            if (!RegistryGuard.IsAllowed(path, out _))
+            if (!RegistryGuard.IsAllowed(path, programRoots, out _))
             {
                 blocked.Add(path);
                 continue;

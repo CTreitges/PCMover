@@ -4,14 +4,21 @@ using PCMover.Core.Safety;
 namespace PCMover.Core.Packaging;
 
 /// <summary>
-/// Checks a package before anything is written (threats T1, T2, T3, T4, T8): every file hash, every path,
-/// every registry key, service and task command, the winget ID.
+/// Checks a package before anything is written (threats T1–T4, T8): every file hash, every path and its place,
+/// every registry key against the program's own registry roots, the commands of services and tasks against the
+/// package's program files, the winget ID.
 /// </summary>
 public static class PackageVerifier
 {
+    /// <param name="ExternalCommands">Services ("Dienst X") and tasks ("Aufgabe \Path\Name") that run something
+    /// other than a program file of the package; the import creates them only with explicit permission.</param>
     public sealed record Report(IReadOnlyList<string> Errors, IReadOnlyList<string> BlockedRegistryKeys, IReadOnlyList<string> ExternalCommands)
     {
         public bool Ok => Errors.Count == 0;
+
+        public static string ServiceLabel(ServiceEntry service) => $"Dienst {service.Name}";
+
+        public static string TaskLabel(TaskEntry task) => $"Aufgabe {task.TaskPath}{task.Name}";
     }
 
     public static async Task<Report> VerifyAsync(string packageDirectory, PackageManifest manifest, Action<long>? onBytes, CancellationToken cancellationToken)
@@ -24,9 +31,9 @@ public static class PackageVerifier
         {
             errors.Add($"ungültige winget-ID „{manifest.WingetId}“");
         }
-        if (manifest.InstallRelativePath is not null && !PathGuard.IsSafeRelative(manifest.InstallRelativePath, out var installReason))
+        if (PackageRules.CheckInstallFolder(manifest) is { } installError)
         {
-            errors.Add($"Installationsordner „{manifest.InstallRelativePath}“: {installReason}");
+            errors.Add(installError);
         }
 
         foreach (var file in manifest.Files)
@@ -35,6 +42,11 @@ public static class PackageVerifier
             if (!PathGuard.IsSafeRelative(file.TargetPath, out var reason))
             {
                 errors.Add($"Ziel „{file.TargetPath}“: {reason}");
+                continue;
+            }
+            if (PackageRules.CheckFilePlace(manifest, file) is { } placeError)
+            {
+                errors.Add(placeError);
                 continue;
             }
             string source;
@@ -71,21 +83,18 @@ public static class PackageVerifier
             }
         }
 
+        foreach (var root in manifest.RegistryRoots)
+        {
+            if (!RegistryGuard.IsAllowedRoot(root, out var reason))
+            {
+                blocked.Add($"{RegistryGuard.Normalize(root)} ({reason})");
+            }
+        }
         foreach (var registryFile in manifest.RegistryFiles)
         {
-            string path;
-            try
+            var path = ResolveMetaFile(packageDirectory, manifest, registryFile, errors);
+            if (path is null)
             {
-                path = PathGuard.Resolve(packageDirectory, registryFile);
-            }
-            catch (UnsafePackageException ex)
-            {
-                errors.Add(ex.Message);
-                continue;
-            }
-            if (!File.Exists(path))
-            {
-                errors.Add($"Registry-Datei fehlt: {registryFile}");
                 continue;
             }
             if (!await MetaHashMatchesAsync(manifest, registryFile, path, cancellationToken).ConfigureAwait(false))
@@ -94,37 +103,48 @@ public static class PackageVerifier
                 continue;
             }
             var dump = ManifestStore.ReadJson<RegistryDump>(path);
-            blocked.AddRange(dump.Keys.Where(k => !RegistryGuard.IsAllowed(k.Path, out _)).Select(k => RegistryGuard.Normalize(k.Path)));
-        }
-        foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0 && PathGuard.IsSafeRelative(t.XmlFile, out _)))
-        {
-            var path = PathGuard.Resolve(packageDirectory, task.XmlFile);
-            if (!File.Exists(path) || !await MetaHashMatchesAsync(manifest, task.XmlFile, path, cancellationToken).ConfigureAwait(false))
-            {
-                errors.Add($"Aufgaben-Datei fehlt oder wurde verändert: {task.XmlFile}");
-            }
+            blocked.AddRange(dump.Keys
+                .Where(k => !RegistryGuard.IsAllowed(k.Path, manifest.RegistryRoots, out _))
+                .Select(k => RegistryGuard.Normalize(k.Path)));
         }
 
+        var packaged = PackageRules.PackagedProgramFiles(manifest);
         foreach (var service in manifest.Services)
         {
-            if (!CommandGuard.IsInsideInstall(service.ExecutableRelativeToInstall))
-            {
-                external.Add($"Dienst {service.Name}");
-            }
             if (service.ServiceType is 1 or 2)
             {
                 errors.Add($"Treiber-Dienst {service.Name} kann nicht importiert werden");
             }
+            else if (!PackageRules.ServiceRunsPackagedFile(service, packaged))
+            {
+                external.Add(Report.ServiceLabel(service));
+            }
         }
         foreach (var task in manifest.ScheduledTasks)
         {
-            if (task.ExternalExecutable is not null || !CommandGuard.IsInsideInstall(task.ExecutableRelativeToInstall))
+            if (task.XmlFile.Length == 0)
             {
-                external.Add($"Aufgabe {task.TaskPath}{task.Name}");
+                continue;
             }
             if (!PathGuard.IsSafeRelative(task.XmlFile, out var reason))
             {
                 errors.Add($"Aufgabe {task.Name}: {reason}");
+                continue;
+            }
+            var path = ResolveMetaFile(packageDirectory, manifest, task.XmlFile, errors);
+            if (path is null)
+            {
+                continue;
+            }
+            if (!await MetaHashMatchesAsync(manifest, task.XmlFile, path, cancellationToken).ConfigureAwait(false))
+            {
+                errors.Add($"Aufgaben-Datei wurde verändert: {task.XmlFile}");
+                continue;
+            }
+            var xml = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            if (!PackageRules.TaskRunsPackagedFiles(xml, manifest.InstallLocation, packaged))
+            {
+                external.Add(Report.TaskLabel(task));
             }
         }
         foreach (var entry in manifest.PathEntries)
@@ -135,6 +155,24 @@ public static class PackageVerifier
             }
         }
         return new Report(errors, blocked, external);
+    }
+
+    private static string? ResolveMetaFile(string packageDirectory, PackageManifest manifest, string relative, List<string> errors)
+    {
+        try
+        {
+            var path = PathGuard.Resolve(packageDirectory, relative);
+            if (File.Exists(path))
+            {
+                return path;
+            }
+            errors.Add($"Datei fehlt im Paket: {relative}");
+        }
+        catch (UnsafePackageException ex)
+        {
+            errors.Add(ex.Message);
+        }
+        return null;
     }
 
     private static async Task<bool> MetaHashMatchesAsync(PackageManifest manifest, string relative, string path, CancellationToken cancellationToken)

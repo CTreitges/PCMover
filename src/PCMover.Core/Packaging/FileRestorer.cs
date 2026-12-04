@@ -69,11 +69,23 @@ public static class FileRestorer
                 File.Copy(destination, backup, overwrite: true);
                 backedUp++;
             }
-            var hash = await FileCopier.CopyAsync(source, destination, context.Done, token).ConfigureAwait(false);
-            if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+            // Copy next to the target first and only replace it when the hash matches: a package changed after the
+            // check (network share) or a cancel mid-copy never leaves a broken file in the program folder.
+            var temp = destination + ".pcmover-tmp";
+            try
             {
-                // The package changed between check and copy: stop this program, the backup is in place.
-                throw new UnsafePackageException($"Prüfsumme falsch beim Kopieren: {file.PackagePath}");
+                var hash = await FileCopier.CopyAsync(source, temp, context.Done, token).ConfigureAwait(false);
+                if (!hash.Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new UnsafePackageException($"Prüfsumme falsch beim Kopieren: {file.PackagePath}");
+                }
+                File.Move(temp, destination, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                File.Delete(temp);
+                log.Write(LogEvent.Failed, $"{file.Root}\\{file.TargetPath}", ex is OperationCanceledException ? "abgebrochen" : ex.Message);
+                throw;
             }
             log.Write(LogEvent.Copied, $"{file.Root}\\{file.TargetPath}", bytes: file.Size);
             restored++;

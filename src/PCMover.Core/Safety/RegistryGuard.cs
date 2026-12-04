@@ -32,6 +32,9 @@ public static class RegistryGuard
         @"HKLM\Software\Microsoft\Windows NT\CurrentVersion\SilentProcessExit",
         @"HKLM\Software\Policies",
         @"HKCU\Software\Policies",
+        @"HKLM\Software\Classes\CLSID",
+        @"HKCU\Software\Classes\CLSID",
+        @"HKLM\Software\WOW6432Node\Classes\CLSID",
         @"HKLM\Software\Classes\exefile",
         @"HKLM\Software\Classes\*",
         @"HKCU\Software\Classes\exefile",
@@ -109,6 +112,76 @@ public static class RegistryGuard
         }
         reason = "";
         return true;
+    }
+
+    /// <summary>
+    /// A registry root of one program: HKCU|HKLM\Software\Vendor[\Product] (not Microsoft, Classes, Policies,
+    /// WOW6432Node alone), its own uninstall entry, or HKCR\Applications\&lt;exe&gt;. Anything broader would let a
+    /// package write keys of other programs or of Windows.
+    /// </summary>
+    public static bool IsAllowedRoot(string root, out string reason)
+    {
+        var path = Normalize(root);
+        if (!IsAllowed(path, out reason))
+        {
+            return false;
+        }
+        var parts = path.Split('\\');
+        if (parts[0].Equals("HKCR", StringComparison.OrdinalIgnoreCase))
+        {
+            var ok = parts.Length == 3 && parts[1].Equals("Applications", StringComparison.OrdinalIgnoreCase)
+                && parts[2].EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            reason = ok ? "" : "unter HKCR nur Applications\\<programm>.exe erlaubt";
+            return ok;
+        }
+        // parts: hive, Software, [WOW6432Node], vendor...
+        var index = 2;
+        if (parts.Length > index && parts[index].Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase))
+        {
+            index++;
+        }
+        if (parts.Length <= index)
+        {
+            reason = "zu breiter Registry-Bereich";
+            return false;
+        }
+        var vendor = parts[index];
+        if (vendor.Equals("Microsoft", StringComparison.OrdinalIgnoreCase))
+        {
+            var uninstall = string.Join('\\', parts.Skip(index).Take(4));
+            var ok = parts.Length == index + 5 && uninstall.Equals(@"Microsoft\Windows\CurrentVersion\Uninstall", StringComparison.OrdinalIgnoreCase);
+            reason = ok ? "" : "unter Software\\Microsoft nur der eigene Uninstall-Eintrag erlaubt";
+            return ok;
+        }
+        string[] notVendors = ["Classes", "Policies", "Clients", "RegisteredApplications", "Wow6432Node"];
+        if (notVendors.Contains(vendor, StringComparer.OrdinalIgnoreCase))
+        {
+            reason = $"Software\\{vendor} gehört keinem einzelnen Programm";
+            return false;
+        }
+        reason = "";
+        return true;
+    }
+
+    /// <summary>Allowed key that lies at or below one of the program's registry roots.</summary>
+    public static bool IsAllowed(string keyPath, IReadOnlyList<string> programRoots, out string reason)
+    {
+        var path = Normalize(keyPath);
+        if (!IsAllowed(path, out reason))
+        {
+            return false;
+        }
+        foreach (var root in programRoots)
+        {
+            var r = Normalize(root);
+            if ((path.Equals(r, StringComparison.OrdinalIgnoreCase) || path.StartsWith(r + @"\", StringComparison.OrdinalIgnoreCase))
+                && IsAllowedRoot(r, out _))
+            {
+                return true;
+            }
+        }
+        reason = "gehört zu keinem Registry-Bereich des Programms";
+        return false;
     }
 
     // Run, RunOnce, RunOnceEx, RunServices, RunServicesOnce are all autostart keys.

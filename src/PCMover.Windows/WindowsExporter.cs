@@ -79,7 +79,9 @@ public sealed class WindowsExporter
         }
 
         var registry = new RegistryDump();
-        foreach (var key in FindRegistryKeys(keywords, install, program.UninstallKey))
+        var registryRoots = FindRegistryKeys(keywords, install, program.UninstallKey);
+        manifest.RegistryRoots = registryRoots;
+        foreach (var key in registryRoots)
         {
             RegistryIo.ExportTree(key, registry);
         }

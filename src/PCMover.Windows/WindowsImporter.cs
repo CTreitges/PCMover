@@ -82,12 +82,9 @@ public static class WindowsImporter
         var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(manifest.ProgramName)}_{DateTime.Now:yyyyMMdd_HHmmss}");
         var notes = new List<string>();
 
+        var dumps = manifest.RegistryFiles.Select(f => ManifestStore.ReadJson<RegistryDump>(PathGuard.Resolve(packageDirectory, f))).ToList();
         var isAdmin = IsAdministrator();
-        var needsAdmin = choice != ConflictChoice.SettingsOnly
-            && (manifest.Services.Count > 0 || manifest.ScheduledTasks.Count > 0
-                || manifest.InstallRoot is KnownRoot.ProgramFiles or KnownRoot.ProgramFilesX86 or KnownRoot.SystemDrive
-                || manifest.PathEntries.Any(p => p.Scope == "Machine"));
-        if (needsAdmin && !isAdmin)
+        if (NeedsAdmin(manifest, choice, dumps) && !isAdmin)
         {
             throw new UnauthorizedAccessException("Für diesen Import sind Administratorrechte nötig (Programme-Ordner, Dienste, Aufgaben oder System-PATH). Bitte PCMover als Administrator starten.");
         }
@@ -119,21 +116,27 @@ public static class WindowsImporter
         var registryBackup = new RegistryDump();
         var written = 0;
         var blocked = new List<string>();
-        foreach (var registryFile in manifest.RegistryFiles)
+        try
         {
-            var dump = ManifestStore.ReadJson<RegistryDump>(PathGuard.Resolve(packageDirectory, registryFile));
             var settingsOnly = installedByWinget || choice == ConflictChoice.SettingsOnly;
-            var (count, blockedKeys) = RegistryIo.Import(dump, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
-            written += count;
-            blocked.AddRange(blockedKeys);
+            foreach (var dump in dumps)
+            {
+                var (count, blockedKeys) = RegistryIo.Import(dump, manifest.RegistryRoots, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
+                written += count;
+                blocked.AddRange(blockedKeys);
+            }
+        }
+        finally
+        {
+            // Write the old values even if a key fails midway, so nothing overwritten is lost (threat T5).
+            if (registryBackup.Keys.Count > 0)
+            {
+                ManifestStore.WriteJsonAtomic(Path.Combine(backupDirectory, "registry_backup.json"), registryBackup);
+            }
         }
         foreach (var key in blocked)
         {
             log.Write(LogEvent.Blocked, key, "gesperrter Registry-Schlüssel");
-        }
-        if (registryBackup.Keys.Count > 0)
-        {
-            ManifestStore.WriteJsonAtomic(Path.Combine(backupDirectory, "registry_backup.json"), registryBackup);
         }
         log.Write(LogEvent.Info, $"{manifest.ProgramName} Registry", $"{written} Schlüssel geschrieben, {blocked.Count} gesperrt");
 
@@ -145,8 +148,9 @@ public static class WindowsImporter
                 AddPathEntries(manifest, installDirectory, backupDirectory, isAdmin, log, notes);
                 if (!installedByWinget)
                 {
-                    await CreateServicesAsync(manifest, installDirectory, options, log, notes, token).ConfigureAwait(false);
-                    await RegisterTasksAsync(packageDirectory, manifest, choice, options, log, notes, token).ConfigureAwait(false);
+                    var external = report.ExternalCommands.ToHashSet();
+                    await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, token).ConfigureAwait(false);
+                    await RegisterTasksAsync(packageDirectory, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
                 }
             }
         }
@@ -178,7 +182,34 @@ public static class WindowsImporter
             : PathGuard.Resolve(WindowsRoots.Resolve(manifest.InstallRoot.Value), manifest.InstallRelativePath);
     }
 
+    // PATH is read, extended and written back; parallel imports must not lose each other's entries.
+    private static readonly Lock PathLock = new();
+
+    /// <summary>Admin is needed for machine folders, machine registry, services, tasks and the system PATH.</summary>
+    internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps)
+    {
+        if (choice == ConflictChoice.SettingsOnly)
+        {
+            return false;
+        }
+        KnownRoot[] machineRoots = [KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86, KnownRoot.SystemDrive, KnownRoot.CommonStartMenu, KnownRoot.CommonDesktop];
+        return manifest.Services.Count > 0
+            || manifest.ScheduledTasks.Count > 0
+            || manifest.PathEntries.Any(p => p.Scope == "Machine")
+            || (manifest.InstallRoot is { } root && machineRoots.Contains(root))
+            || manifest.Files.Any(f => machineRoots.Contains(f.Root))
+            || dumps.SelectMany(d => d.Keys).Any(k => !RegistryGuard.Normalize(k.Path).StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
+    {
+        lock (PathLock)
+        {
+            AddPathEntriesLocked(manifest, installDirectory, backupDirectory, isAdmin, log, notes);
+        }
+    }
+
+    private static void AddPathEntriesLocked(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
     {
         foreach (var group in manifest.PathEntries.GroupBy(p => p.Scope))
         {
@@ -212,12 +243,13 @@ public static class WindowsImporter
         }
     }
 
-    private static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    private static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, HashSet<string> external, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
     {
         var existing = ServiceScanner.ReadAll().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var service in manifest.Services)
         {
-            if (!CommandGuard.IsInsideInstall(service.ExecutableRelativeToInstall) && !options.AllowExternalCommands)
+            // The package check decided this from the package's program files, not from the manifest fields (T4).
+            if (external.Contains(PackageVerifier.Report.ServiceLabel(service)) && !options.AllowExternalCommands)
             {
                 log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "Befehl außerhalb des Programmordners");
                 notes.Add($"Dienst {service.Name} nicht angelegt: Befehl außerhalb des Programmordners");
@@ -251,18 +283,24 @@ public static class WindowsImporter
         }
     }
 
-    private static async Task RegisterTasksAsync(string packageDirectory, PackageManifest manifest, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    private static async Task RegisterTasksAsync(string packageDirectory, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
     {
         foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0))
         {
-            var external = task.ExternalExecutable is not null || !CommandGuard.IsInsideInstall(task.ExecutableRelativeToInstall);
-            if (external && !options.AllowExternalCommands)
+            // Decided by the package check from the commands in the task XML itself (T4).
+            if (external.Contains(PackageVerifier.Report.TaskLabel(task)) && !options.AllowExternalCommands)
             {
-                log.Write(LogEvent.Blocked, $"Aufgabe {task.TaskPath}{task.Name}", "Befehl außerhalb des Programmordners");
+                log.Write(LogEvent.Blocked, PackageVerifier.Report.TaskLabel(task), "Befehl außerhalb des Programmordners");
                 notes.Add($"Aufgabe {task.Name} nicht angelegt: Befehl außerhalb des Programmordners");
                 continue;
             }
             var xml = ShellItems.PrepareTaskXmlForImport(await File.ReadAllTextAsync(PathGuard.Resolve(packageDirectory, task.XmlFile), token).ConfigureAwait(false));
+            if (manifest.InstallLocation is not null
+                && !string.Equals(Path.TrimEndingDirectorySeparator(manifest.InstallLocation), installDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                // Other user name or folder on this PC: point the task at the imported program.
+                xml = xml.Replace(Path.TrimEndingDirectorySeparator(manifest.InstallLocation), installDirectory, StringComparison.OrdinalIgnoreCase);
+            }
             var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
             await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
             try

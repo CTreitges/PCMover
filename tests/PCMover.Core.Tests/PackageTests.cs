@@ -1,3 +1,4 @@
+using PCMover.Core.Safety;
 using System.Text.Json;
 using PCMover.Core.Jobs;
 using PCMover.Core.Logging;
@@ -41,6 +42,8 @@ public sealed class PackageTests : IDisposable
                 WingetId = "Test.App",
                 InstallRoot = KnownRoot.ProgramFiles,
                 InstallRelativePath = "TestApp",
+                InstallLocation = @"C:\Program Files\TestApp",
+                RegistryRoots = [@"HKCU\Software\TestApp"],
                 Services = [new ServiceEntry { Name = "TestSvc", ExecutableRelativeToInstall = "app.exe" }],
                 ScheduledTasks = [new TaskEntry { Name = "TestTask", ExecutableRelativeToInstall = "app.exe" }],
             },
@@ -53,10 +56,127 @@ public sealed class PackageTests : IDisposable
             {
                 Keys = [new RegistryKeyDump { Path = @"HKCU\Software\TestApp", Values = [new RegistryValueDump { Name = "Marker", Data = "42" }] }],
             },
-            TaskXml = new Dictionary<string, string> { ["TestTask"] = "<Task/>" },
+            TaskXml = new Dictionary<string, string> { ["TestTask"] = TaskXml(@"C:\Program Files\TestApp\app.exe") },
         };
         return (program, plan);
     }
+
+    private static string TaskXml(string command) =>
+        $"""<?xml version="1.0" encoding="UTF-16"?><Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions Context="Author"><Exec><Command>"{command}"</Command><Arguments>task</Arguments></Exec></Actions></Task>""";
+
+    [Fact]
+    public async Task SystemDriveFilesOutsideTheInstallFolderAreRejected()
+    {
+        // Attack from review round 1: root SystemDrive + Windows\System32 with a matching hash.
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var manifest = ManifestStore.Load(package);
+        manifest.Files[0].Root = KnownRoot.SystemDrive;
+        manifest.Files[0].TargetPath = @"Windows\System32\evil.dll";
+
+        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        Assert.Contains(report.Errors, e => e.Contains("außerhalb des Installationsordners"));
+
+        manifest.InstallRoot = KnownRoot.SystemDrive;
+        manifest.InstallRelativePath = @"Windows\System32";
+        report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        Assert.Contains(report.Errors, e => e.Contains("geschützten Systemordner"));
+    }
+
+    [Theory]
+    [InlineData(KnownRoot.ProgramFiles, "")]
+    [InlineData(KnownRoot.Documents, "Foo")]
+    [InlineData(KnownRoot.SystemDrive, "ProgramData")]
+    [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
+    public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
+        Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }));
+
+    [Fact]
+    public void OwnFolderOnSystemDriveIsAllowed() =>
+        Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }));
+
+    [Fact]
+    public async Task ServiceRunningASystemToolIsExternal()
+    {
+        // Attack from review round 1: service exe cmd.exe that is not a file of the package.
+        var (_, plan) = MakeProgram();
+        plan.Manifest.Services[0].ExecutableRelativeToInstall = "cmd.exe";
+        plan.Manifest.Services[0].Arguments = "/c whoami";
+        var package = await Export(plan, Dir("pkg"));
+
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        Assert.Contains("Dienst TestSvc", report.ExternalCommands);
+    }
+
+    [Fact]
+    public void TaskWithComHandlerOrForeignCommandIsExternal()
+    {
+        var packaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "app.exe" };
+        Assert.True(PackageRules.TaskRunsPackagedFiles(TaskXml(@"C:\Program Files\TestApp\app.exe"), @"C:\Program Files\TestApp", packaged));
+        Assert.False(PackageRules.TaskRunsPackagedFiles(TaskXml(@"C:\Program Files\TestApp\..\..\Windows\cmd.exe"), @"C:\Program Files\TestApp", packaged));
+        Assert.False(PackageRules.TaskRunsPackagedFiles(TaskXml(@"C:\Program Files\TestApp\other.exe"), @"C:\Program Files\TestApp", packaged));
+        const string com = """<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><ComHandler><ClassId>{1}</ClassId></ComHandler></Actions></Task>""";
+        Assert.False(PackageRules.TaskRunsPackagedFiles(com, @"C:\Program Files\TestApp", packaged));
+        Assert.False(PackageRules.TaskRunsPackagedFiles("kein xml", @"C:\Program Files\TestApp", packaged));
+    }
+
+    [Fact]
+    public async Task RegistryKeysOutsideTheProgramRootsAreBlocked()
+    {
+        var (_, plan) = MakeProgram();
+        plan.Registry!.Keys.Add(new RegistryKeyDump { Path = @"HKCU\Software\OtherVendor\Other" });
+        plan.Registry.Keys.Add(new RegistryKeyDump { Path = @"HKCU\Software\Classes\CLSID\{1}\InprocServer32" });
+        plan.Manifest.RegistryRoots.Add(@"HKCU\Software\Classes");
+        var package = await Export(plan, Dir("pkg"));
+
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        Assert.Contains(@"HKCU\Software\OtherVendor\Other", report.BlockedRegistryKeys);
+        Assert.Contains(@"HKCU\Software\Classes\CLSID\{1}\InprocServer32", report.BlockedRegistryKeys);
+        Assert.DoesNotContain(@"HKCU\Software\TestApp", report.BlockedRegistryKeys);
+    }
+
+    [Fact]
+    public async Task PackageChangedAfterTheCheckLeavesTargetUntouched()
+    {
+        // Review round 1 (TOCTOU / cancel): a changed package file must not end up in the program folder.
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var manifest = ManifestStore.Load(package);
+        var programFiles = Dir("target-pf");
+        var roaming = Dir("target-roaming");
+        var exeTarget = Path.Combine(programFiles, "TestApp", "app.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exeTarget)!);
+        File.WriteAllText(exeTarget, "original");
+        var exe = manifest.Files.Single(f => f.TargetPath.EndsWith("app.exe"));
+        File.WriteAllText(Path.Combine(package, exe.PackagePath.Replace('\\', Path.DirectorySeparatorChar)), "binary-EV");
+
+        var queue = new JobQueue<int>(1);
+        using var log = new OperationLog(null);
+        var results = await queue.RunAsync([new JobItem<int>("Test App", 1, 0)], (_, ctx) =>
+            FileRestorer.RestoreAsync(package, manifest, root => root == KnownRoot.ProgramFiles ? programFiles : roaming,
+                ConflictChoice.Replace, Path.Combine(_work.FullName, "b"), ctx, log), null, CancellationToken.None);
+
+        Assert.Equal(Progress.JobState.Failed, results[0].State);
+        Assert.Equal("original", File.ReadAllText(exeTarget));
+        Assert.Empty(Directory.EnumerateFiles(programFiles, "*.pcmover-tmp", SearchOption.AllDirectories));
+        Assert.Contains(log.Lines, l => l.Contains("FAILED") && l.Contains("app.exe"));
+    }
+
+    [Theory]
+    [InlineData(@"HKCU\Software\VideoLAN", true)]
+    [InlineData(@"HKCU\Software\SimonTatham\PuTTY", true)]
+    [InlineData(@"HKLM\Software\WOW6432Node\Foo", true)]
+    [InlineData(@"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo", true)]
+    [InlineData(@"HKCR\Applications\foo.exe", true)]
+    [InlineData(@"HKCU\Software", false)]
+    [InlineData(@"HKCU\Software\Microsoft", false)]
+    [InlineData(@"HKCU\Software\Microsoft\Office", false)]
+    [InlineData(@"HKCU\Software\Classes", false)]
+    [InlineData(@"HKLM\Software\WOW6432Node", false)]
+    [InlineData(@"HKCR\.txt", false)]
+    [InlineData(@"HKCR\txtfile\shell\open\command", false)]
+    public void RegistryRootsMustBelongToOneProgram(string root, bool allowed) =>
+        Assert.Equal(allowed, RegistryGuard.IsAllowedRoot(root, out _));
 
     private static async Task<string> Export(ExportPlan plan, string packageDir, OperationLog? log = null)
     {
@@ -137,8 +257,7 @@ public sealed class PackageTests : IDisposable
     {
         var (_, plan) = MakeProgram();
         plan.Registry!.Keys.Add(new RegistryKeyDump { Path = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run" });
-        plan.Manifest.ScheduledTasks[0].ExecutableRelativeToInstall = null;
-        plan.Manifest.ScheduledTasks[0].ExternalExecutable = @"C:\Windows\System32\cmd.exe";
+        plan.TaskXml["TestTask"] = TaskXml(@"C:\Windows\System32\cmd.exe");
         var package = await Export(plan, Dir("pkg"));
 
         var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);

@@ -42,6 +42,24 @@ public class ImporterRuleTests
         Assert.Equal(expected, WindowsImporter.IncludeKey(key, settingsOnly));
 
     [Fact]
+    public void AdminIsNeededForMachineFilesAndKeys()
+    {
+        var userOnly = new PCMover.Core.Model.PackageManifest
+        {
+            InstallRoot = KnownRoot.LocalAppData,
+            InstallRelativePath = @"Programs\Foo",
+            Files = [new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = @"Programs\Foo\a.exe" }],
+        };
+        var userKeys = new[] { new RegistryDump { Keys = [new RegistryKeyDump { Path = @"HKCU\Software\Foo" }] } };
+        var machineKeys = new[] { new RegistryDump { Keys = [new RegistryKeyDump { Path = @"HKLM\Software\Foo" }] } };
+        Assert.False(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, userKeys));
+        Assert.True(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, machineKeys));
+        userOnly.Files.Add(new PackageFile { Root = KnownRoot.CommonStartMenu, TargetPath = @"Programs\Foo.lnk" });
+        Assert.True(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, userKeys));
+        Assert.False(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.SettingsOnly, machineKeys));
+    }
+
+    [Fact]
     public void TaskXmlLosesForeignUserId()
     {
         const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";
@@ -121,7 +139,7 @@ public sealed class RegistryIoTests : IDisposable
             key.SetValue("Text", "alt");
         }
         var backup = new RegistryDump();
-        var (written, blocked) = RegistryIo.Import(dump, _ => true, isAdmin: false, backup);
+        var (written, blocked) = RegistryIo.Import(dump, [$@"HKCU\{_keyName}"], _ => true, isAdmin: false, backup);
 
         Assert.Equal(2, written);
         Assert.Empty(blocked);
@@ -144,7 +162,7 @@ public sealed class RegistryIoTests : IDisposable
         {
             Keys = [new RegistryKeyDump { Path = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", Values = [new RegistryValueDump { Name = "PCMoverTestEvil", Data = "x" }] }],
         };
-        var (written, blocked) = RegistryIo.Import(dump, _ => true, isAdmin: false, new RegistryDump());
+        var (written, blocked) = RegistryIo.Import(dump, [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"], _ => true, isAdmin: false, new RegistryDump());
         Assert.Equal(0, written);
         Assert.Single(blocked);
         using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");

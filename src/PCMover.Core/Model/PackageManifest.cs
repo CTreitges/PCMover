@@ -57,6 +57,12 @@ public sealed class PackageManifest
     /// <summary>Package-relative paths of registry dump files (JSON, see <see cref="RegistryDump"/>).</summary>
     public List<string> RegistryFiles { get; set; } = [];
 
+    /// <summary>
+    /// Registry keys the export took (e.g. HKCU\Software\VideoLAN). The import writes only keys at or below these
+    /// roots, and only roots that belong to one program (threat T3).
+    /// </summary>
+    public List<string> RegistryRoots { get; set; } = [];
+
     /// <summary>SHA-256 of the registry and task files, so they cannot be changed unnoticed either.</summary>
     public Dictionary<string, string> MetaFileHashes { get; set; } = [];
 
