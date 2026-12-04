@@ -65,9 +65,27 @@ $out = & $Cli import --from $ExtraPackages --conflict skip 2>&1 | Out-String
 $gitSkipped = $out -match 'übersprungen'
 "Vorhandenes Programm: Exit $LASTEXITCODE`n$out"
 
+# Who changes the system PATH during the import? Every change of its value kind or entry count with the time, so the
+# job log shows whether PCMover or a program's own installer (winget) wrote it.
+$watchStop = "$Work\path-watch.stop"
+$watcher = Start-ThreadJob -ArgumentList $pathKeys.Machine, $watchStop {
+    param($KeyPath, $StopFile)
+    $last = ''
+    while (-not (Test-Path $StopFile)) {
+        $key = Get-Item $KeyPath
+        $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $now = "$($key.GetValueKind('Path')), $(@($raw -split ';' | Where-Object { $_ }).Count) Einträge, mit % $(@($raw -split ';' | Where-Object { $_ -like '*%*' }).Count)"
+        if ($now -ne $last) { "PATH-WACHE $(Get-Date -Format 'HH:mm:ss.fff') System: $now"; $last = $now }
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 # --- The real import of the 6 programs, 4 at a time.
-& $Cli import --from $Packages --conflict skip --parallel 4 --backup "$Work\backup" --stats "$Work\import.json" | Out-Host
+& $Cli import --from $Packages --conflict skip --parallel 4 --backup "$Work\backup" --stats "$Work\import.json" | ForEach-Object { "$(Get-Date -Format 'HH:mm:ss.fff') $_" } | Out-Host
 $importExit = $LASTEXITCODE
+New-Item -ItemType File $watchStop | Out-Null
+$watcher | Wait-Job -Timeout 10 | Receive-Job | Out-Host
+Get-ChildItem "$Work\backup" -Recurse -Filter 'PATH_*_vorher.txt' | ForEach-Object { "Sicherung $($_.Name): $(@((Get-Content $_.FullName -Raw) -split ';' | Where-Object { $_ -like '*%*' }).Count) Einträge mit %" }
 Update-SessionPath
 $runKey = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name PCMoverEvil -ErrorAction SilentlyContinue
 $runBlocked = $null -eq $runKey
