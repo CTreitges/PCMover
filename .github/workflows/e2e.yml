@@ -46,7 +46,9 @@ jobs:
           $common = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true')
           dotnet publish src/PCMover.Cli @common -o out/cli
           dotnet publish tests/fixtures/PCMoverTestApp @common -o out/testapp
-          Get-ChildItem out -Recurse -File | ForEach-Object { "{0,10:N0}  {1}" -f $_.Length, $_.FullName }
+          dotnet publish src/PCMover.Gui @common -o out/gui
+          dotnet publish tests/PCMover.UiDriver -c Release -r win-x64 --self-contained true -o out/uidriver
+          Get-ChildItem out/cli, out/testapp, out/gui -Recurse -File | ForEach-Object { "{0,10:N0}  {1}" -f $_.Length, $_.FullName }
       - uses: actions/upload-artifact@v4
         with:
           name: cli
@@ -55,6 +57,14 @@ jobs:
         with:
           name: testapp
           path: out/testapp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gui
+          path: out/gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uidriver
+          path: out/uidriver
 
   export:
     needs: build-windows
@@ -121,3 +131,38 @@ jobs:
         with:
           name: import-logs
           path: ${{ runner.temp }}/work/backup/logs
+
+  # The window during a real parallel export: response time, cancel of one program, import with conflict dialog.
+  ui:
+    needs: build-windows
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli
+      - uses: actions/download-artifact@v4
+        with:
+          name: testapp
+          path: ${{ runner.temp }}/testapp
+      - uses: actions/download-artifact@v4
+        with:
+          name: gui
+          path: ${{ runner.temp }}/gui
+      - uses: actions/download-artifact@v4
+        with:
+          name: uidriver
+          path: ${{ runner.temp }}/uidriver
+      - name: Install test programs (large data, so the export runs long enough)
+        shell: pwsh
+        run: tests/e2e/setup-source.ps1 -TestAppDir "${{ runner.temp }}/testapp" -DataMegaBytes 1500 -VlcDataMegaBytes 1500
+      - name: GUI export, cancel and import with conflict dialog (UI Automation)
+        shell: pwsh
+        run: tests/e2e/ui.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -Gui "${{ runner.temp }}/gui/PCMover.exe" -Driver "${{ runner.temp }}/uidriver/pcmover-uidriver.exe" -Screens "${{ runner.temp }}/screens"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}/screens

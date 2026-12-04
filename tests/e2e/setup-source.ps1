@@ -1,5 +1,10 @@
 # VM 1 (source PC): install the test programs and give each a settings marker that must survive the move.
-param([Parameter(Mandatory)] [string] $TestAppDir)
+# -DataMegaBytes: size of the program data files; the GUI test uses more so the export runs long enough to measure and cancel.
+param(
+    [Parameter(Mandatory)] [string] $TestAppDir,
+    [int] $DataMegaBytes = 150,
+    [int] $VlcDataMegaBytes = 0
+)
 . "$PSScriptRoot\common.ps1"
 
 Install-Winget
@@ -52,9 +57,10 @@ function New-DataFile([string] $Path, [int] $MegaBytes) {
     $stream = [IO.File]::Create($Path)
     try { for ($i = 0; $i -lt $MegaBytes; $i++) { $stream.Write($chunk, 0, $chunk.Length) } } finally { $stream.Dispose() }
 }
-New-DataFile "$app\data\content.bin" 150
+New-DataFile "$app\data\content.bin" $DataMegaBytes
 New-DataFile "$env:APPDATA\PCMoverTestApp\cache\cache.bin" 100
-New-DataFile "$svc\data\content.bin" 150
+New-DataFile "$svc\data\content.bin" $DataMegaBytes
+if ($VlcDataMegaBytes -gt 0) { New-DataFile "$env:APPDATA\vlc\pcmover-ui-data.bin" $VlcDataMegaBytes }
 
 # Where do the winget programs say they are installed? (diagnosis for the install folder detection)
 Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
