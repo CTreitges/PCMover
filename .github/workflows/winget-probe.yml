@@ -21,7 +21,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          Install-PackageProvider -Name NuGet -Force -Scope AllUsers | Out-Null
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module Microsoft.WinGet.Client -Force -Scope AllUsers -Repository PSGallery
           Repair-WinGetPackageManager -AllUsers -Latest -Force
           $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
