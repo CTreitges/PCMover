@@ -59,6 +59,7 @@ internal static partial class Program
 
         using var meter = new ResponseMeter(gui.Handle);
         var uiaMax = 0.0;
+        var uiaMaxAt = "";
         var uiaCount = 0;
         var lastTotal = -1.0;
         var monotonic = true;
@@ -78,12 +79,18 @@ internal static partial class Program
             }
             var sample = Stopwatch.StartNew();
             var total = gui.BarValue("TotalBar");
+            var moved = false;
             if (++moveStep % 10 == 0 && gui.Window.Patterns.Transform.TryGetPattern(out var transform))
             {
                 var bounds = gui.Window.BoundingRectangle;
                 transform.Move(bounds.X + (moveStep % 20 == 0 ? -15 : 15), bounds.Y);
+                moved = true;
             }
-            uiaMax = Math.Max(uiaMax, sample.Elapsed.TotalMilliseconds);
+            if (sample.Elapsed.TotalMilliseconds > uiaMax)
+            {
+                uiaMax = sample.Elapsed.TotalMilliseconds;
+                uiaMaxAt = $"Messung {uiaCount + 1}{(moved ? " mit Fenster verschieben" : "")}";
+            }
             uiaCount++;
             monotonic &= total >= lastTotal;
             lastTotal = total;
@@ -101,6 +108,9 @@ internal static partial class Program
             Thread.Sleep(100);
         }
         meter.Stop();
+        var finalTotal = gui.BarValue("TotalBar");
+        monotonic &= finalTotal >= lastTotal;
+        lastTotal = finalTotal;
         gui.Screenshot("03-export-fertig.png", gui.Window);
 
         var finalStates = Enumerable.Range(0, programs.Length).ToDictionary(i => programs[i], i => gui.Text($"JobStatus{i}"));
@@ -117,9 +127,9 @@ internal static partial class Program
         var response = Math.Max(meter.Max, uiaMax);
         Console.WriteLine($"Gesamt: {gui.Text("TotalText")}");
         Console.WriteLine($"UI-CHECK: Antwortzeit max {response:F0} ms, Abbruch einzeln {(singleCancel ? "ja" : "nein")}, " +
-            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen), UIA max {uiaMax:F0} ms ({uiaCount} Messungen), " +
+            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen), UIA max {uiaMax:F0} ms ({uiaMaxAt}, {uiaCount} Messungen), " +
             $"gleichzeitig {maxRunning}, Gesamtleiste monoton {(monotonic ? "ja" : "nein")}, Ende {lastTotal / 10:F0}, Dauer {watch.Elapsed.TotalSeconds:F0} s");
-        return singleCancel && monotonic && maxRunning >= 3 && response <= LimitMs * 1.1 && meter.Count >= 20;
+        return singleCancel && monotonic && finalTotal >= 1000 && maxRunning >= 3 && response <= LimitMs * 1.1 && meter.Count >= 20;
     }
 
     private static bool Import(GuiHandle gui, string exportDir, List<string> expected)
