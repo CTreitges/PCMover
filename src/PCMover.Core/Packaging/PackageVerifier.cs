@@ -88,8 +88,21 @@ public static class PackageVerifier
                 errors.Add($"Registry-Datei fehlt: {registryFile}");
                 continue;
             }
+            if (!await MetaHashMatchesAsync(manifest, registryFile, path, cancellationToken).ConfigureAwait(false))
+            {
+                errors.Add($"Prüfsumme falsch (Datei nach dem Export verändert): {registryFile}");
+                continue;
+            }
             var dump = ManifestStore.ReadJson<RegistryDump>(path);
             blocked.AddRange(dump.Keys.Where(k => !RegistryGuard.IsAllowed(k.Path, out _)).Select(k => RegistryGuard.Normalize(k.Path)));
+        }
+        foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0 && PathGuard.IsSafeRelative(t.XmlFile, out _)))
+        {
+            var path = PathGuard.Resolve(packageDirectory, task.XmlFile);
+            if (!File.Exists(path) || !await MetaHashMatchesAsync(manifest, task.XmlFile, path, cancellationToken).ConfigureAwait(false))
+            {
+                errors.Add($"Aufgaben-Datei fehlt oder wurde verändert: {task.XmlFile}");
+            }
         }
 
         foreach (var service in manifest.Services)
@@ -122,5 +135,15 @@ public static class PackageVerifier
             }
         }
         return new Report(errors, blocked, external);
+    }
+
+    private static async Task<bool> MetaHashMatchesAsync(PackageManifest manifest, string relative, string path, CancellationToken cancellationToken)
+    {
+        if (!manifest.MetaFileHashes.TryGetValue(relative, out var expected))
+        {
+            return false;
+        }
+        var actual = await FileCopier.HashAsync(path, null, cancellationToken).ConfigureAwait(false);
+        return actual.Equals(expected, StringComparison.OrdinalIgnoreCase);
     }
 }

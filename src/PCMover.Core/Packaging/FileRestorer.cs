@@ -43,7 +43,8 @@ public static class FileRestorer
         ConflictChoice choice,
         string backupDirectory,
         JobContext context,
-        OperationLog log)
+        OperationLog log,
+        bool installedByWinget = false)
     {
         var token = context.CancellationToken;
         var restored = 0;
@@ -51,9 +52,11 @@ public static class FileRestorer
         foreach (var file in manifest.Files)
         {
             token.ThrowIfCancellationRequested();
-            if (!Includes(choice, file.Kind))
+            // After a winget install the installer has laid down program files and shortcuts itself.
+            var wingetDidIt = installedByWinget && file.Kind is FileKind.Program or FileKind.Shortcut;
+            if (!Includes(choice, file.Kind) || wingetDidIt)
             {
-                log.Write(LogEvent.Skipped, $"{file.Root}\\{file.TargetPath}", $"Auswahl {choice}");
+                log.Write(LogEvent.Skipped, $"{file.Root}\\{file.TargetPath}", wingetDidIt ? "von winget installiert" : $"Auswahl {choice}");
                 context.Done(file.Size);
                 continue;
             }

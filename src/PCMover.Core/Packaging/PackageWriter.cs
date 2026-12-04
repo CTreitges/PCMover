@@ -85,6 +85,7 @@ public static class PackageWriter
         manifest.Complete = false;
         manifest.Files.Clear();
         manifest.RegistryFiles.Clear();
+        manifest.MetaFileHashes.Clear();
         Directory.CreateDirectory(packageDirectory);
         ManifestStore.Write(packageDirectory, manifest);
 
@@ -154,8 +155,10 @@ public static class PackageWriter
         context.Phase("Registry und Aufgaben");
         if (plan.Registry is { Keys.Count: > 0 })
         {
-            ManifestStore.WriteJsonAtomic(PathGuard.Resolve(packageDirectory, RegistryFile), plan.Registry);
+            var registryPath = PathGuard.Resolve(packageDirectory, RegistryFile);
+            ManifestStore.WriteJsonAtomic(registryPath, plan.Registry);
             manifest.RegistryFiles.Add(RegistryFile);
+            manifest.MetaFileHashes[RegistryFile] = await FileCopier.HashAsync(registryPath, null, token).ConfigureAwait(false);
             log.Write(LogEvent.Copied, "Registry", $"{plan.Registry.Keys.Count} Schlüssel");
         }
         var taskIndex = 0;
@@ -171,6 +174,7 @@ public static class PackageWriter
             var xmlPath = PathGuard.Resolve(packageDirectory, task.XmlFile);
             Directory.CreateDirectory(Path.GetDirectoryName(xmlPath)!);
             await File.WriteAllTextAsync(xmlPath, xml, token).ConfigureAwait(false);
+            manifest.MetaFileHashes[task.XmlFile] = await FileCopier.HashAsync(xmlPath, null, token).ConfigureAwait(false);
             log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
         }
 

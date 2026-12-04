@@ -1,0 +1,130 @@
+using Microsoft.Win32;
+using PCMover.Core.Model;
+using PCMover.Core.Rating;
+using PCMover.Core.Safety;
+
+namespace PCMover.Windows;
+
+/// <summary>Finds installed programs in the uninstall registry keys (64-bit, 32-bit, current user).</summary>
+public static class ProgramScanner
+{
+    private const string UninstallPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+    public static async Task<List<ProgramInfo>> ScanAsync(CancellationToken cancellationToken)
+    {
+        var winget = await WingetClient.ListInstalledAsync(cancellationToken).ConfigureAwait(false);
+        var services = ServiceScanner.ReadAll();
+        return Scan(winget, services);
+    }
+
+    public static List<ProgramInfo> Scan(IReadOnlyList<WingetEntry> winget, IReadOnlyList<ServiceInfo> services)
+    {
+        var programs = new Dictionary<string, ProgramInfo>(StringComparer.OrdinalIgnoreCase);
+        (RegistryKey Root, string Label)[] sources =
+        [
+            (RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64), "HKLM"),
+            (RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32), @"HKLM\Software\WOW6432Node"),
+            (Registry.CurrentUser, "HKCU"),
+        ];
+        foreach (var (root, label) in sources)
+        {
+            using var uninstall = root.OpenSubKey(UninstallPath);
+            if (uninstall is null)
+            {
+                continue;
+            }
+            foreach (var subName in uninstall.GetSubKeyNames())
+            {
+                using var key = uninstall.OpenSubKey(subName);
+                var program = key is null ? null : Read(key);
+                if (program is null || programs.ContainsKey(program.Name))
+                {
+                    continue;
+                }
+                program.UninstallKey = label == @"HKLM\Software\WOW6432Node"
+                    ? $@"{label}\Microsoft\Windows\CurrentVersion\Uninstall\{subName}"
+                    : $@"{label}\{UninstallPath}\{subName}";
+                Complete(program, winget, services);
+                programs[program.Name] = program;
+            }
+        }
+        return [.. programs.Values.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    private static ProgramInfo? Read(RegistryKey key)
+    {
+        if (key.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+        // Updates and hotfixes belong to another entry.
+        if (key.GetValue("ParentKeyName") is string || key.GetValue("ReleaseType") is string releaseType
+            && (releaseType.Contains("Update", StringComparison.OrdinalIgnoreCase) || releaseType.Contains("Hotfix", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+        var location = (key.GetValue("InstallLocation") as string)?.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            location = GuessLocation(key.GetValue("DisplayIcon") as string) ?? GuessLocation(key.GetValue("UninstallString") as string);
+        }
+        return new ProgramInfo
+        {
+            Name = name.Trim(),
+            DisplayVersion = key.GetValue("DisplayVersion") as string,
+            Publisher = key.GetValue("Publisher") as string,
+            InstallLocation = string.IsNullOrWhiteSpace(location) ? null : Path.TrimEndingDirectorySeparator(location),
+            EstimatedBytes = key.GetValue("EstimatedSize") is int kb ? kb * 1024L : 0,
+            IsSystemComponent = key.GetValue("SystemComponent") is int sc && sc == 1,
+        };
+    }
+
+    // DisplayIcon looks like "C:\Program Files\Foo\foo.exe",0.
+    private static string? GuessLocation(string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            return null;
+        }
+        var (exe, _) = ServiceScanner.SplitCommand(command.Split(',')[0]);
+        if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !exe.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var folder = Path.GetDirectoryName(exe);
+        if (folder is null || !Directory.Exists(folder))
+        {
+            return null;
+        }
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var programFiles = new[] { KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86 }.Select(WindowsRoots.Resolve);
+        if (PathGuard.RelativeIfBelow(windows, folder) is not null
+            || programFiles.Any(p => string.Equals(Path.TrimEndingDirectorySeparator(p), folder, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+        return folder;
+    }
+
+    private static void Complete(ProgramInfo program, IReadOnlyList<WingetEntry> winget, IReadOnlyList<ServiceInfo> services)
+    {
+        program.WingetId = WingetListParser.FindId(winget, program.Name);
+        if (program.InstallLocation is not null)
+        {
+            program.InstallLocationExists = Directory.Exists(program.InstallLocation);
+            if (program.InstallLocationExists)
+            {
+                program.InstallLocationKnownRoot = WindowsRoots.Split(program.InstallLocation).KnownRoot;
+                var own = services.Where(s => PathGuard.RelativeIfBelow(program.InstallLocation, s.Executable) is not null).ToList();
+                program.ServiceCount = own.Count;
+                program.DriverServiceCount = own.Count(s => ServiceScanner.IsDriver(s.Type));
+            }
+        }
+        (program.Rating, program.RatingReasons) = PortabilityRater.Rate(program);
+    }
+
+    /// <summary>Finds a program by name or winget ID, e.g. to see whether an import target is installed already.</summary>
+    public static ProgramInfo? Find(IEnumerable<ProgramInfo> programs, string name, string? wingetId) =>
+        programs.FirstOrDefault(p => wingetId is not null && string.Equals(p.WingetId, wingetId, StringComparison.OrdinalIgnoreCase))
+        ?? programs.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+}

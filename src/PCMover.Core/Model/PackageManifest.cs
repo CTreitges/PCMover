@@ -57,6 +57,9 @@ public sealed class PackageManifest
     /// <summary>Package-relative paths of registry dump files (JSON, see <see cref="RegistryDump"/>).</summary>
     public List<string> RegistryFiles { get; set; } = [];
 
+    /// <summary>SHA-256 of the registry and task files, so they cannot be changed unnoticed either.</summary>
+    public Dictionary<string, string> MetaFileHashes { get; set; } = [];
+
     /// <summary>PATH entries below the install folder, stored relative to it.</summary>
     public List<PathEntry> PathEntries { get; set; } = [];
 

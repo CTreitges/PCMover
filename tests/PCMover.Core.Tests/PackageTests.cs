@@ -107,6 +107,18 @@ public sealed class PackageTests : IDisposable
     }
 
     [Fact]
+    public async Task ChangedRegistryFileIsDetected()
+    {
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var registry = Path.Combine(package, "registry", "registry.json");
+        File.WriteAllText(registry, File.ReadAllText(registry).Replace(@"HKCU\\Software\\TestApp", @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"));
+
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        Assert.Contains(report.Errors, e => e.Contains("registry.json"));
+    }
+
+    [Fact]
     public async Task PathEscapeInManifestIsRejected()
     {
         var (_, plan) = MakeProgram();
@@ -215,6 +227,29 @@ public sealed class PackageTests : IDisposable
         Assert.Equal(1, restored);
         Assert.False(File.Exists(Path.Combine(programFiles, "TestApp", "app.exe")));
         Assert.True(File.Exists(Path.Combine(roaming, "TestApp", "config.xml")));
+    }
+
+    [Fact]
+    public async Task AfterWingetInstallOnlySettingsAreCopied()
+    {
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var manifest = ManifestStore.Load(package);
+        var programFiles = Dir("target-pf");
+        var roaming = Dir("target-roaming");
+        var queue = new JobQueue<int>(1);
+        using var log = new OperationLog(null);
+        var restored = 0;
+        await queue.RunAsync([new JobItem<int>("Test App", 1, 0)], async (_, ctx) =>
+        {
+            (restored, _) = await FileRestorer.RestoreAsync(package, manifest,
+                root => root == KnownRoot.ProgramFiles ? programFiles : roaming, ConflictChoice.Install,
+                Path.Combine(_work.FullName, "b"), ctx, log, installedByWinget: true);
+        }, null, CancellationToken.None);
+
+        Assert.Equal(1, restored);
+        Assert.False(File.Exists(Path.Combine(programFiles, "TestApp", "app.exe")));
+        Assert.Contains(log.Lines, l => l.Contains("von winget installiert"));
     }
 
     [Fact]
