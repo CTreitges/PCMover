@@ -214,20 +214,8 @@ public static class WindowsImporter
     private static readonly Lock PathLock = new();
 
     /// <summary>Admin is needed for machine folders, machine registry, services, tasks and the system PATH.</summary>
-    internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps)
-    {
-        if (choice == ConflictChoice.SettingsOnly)
-        {
-            return false;
-        }
-        KnownRoot[] machineRoots = [KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86, KnownRoot.SystemDrive, KnownRoot.CommonStartMenu, KnownRoot.CommonDesktop];
-        return manifest.Services.Count > 0
-            || manifest.ScheduledTasks.Count > 0
-            || manifest.PathEntries.Any(p => p.Scope == "Machine")
-            || (manifest.InstallRoot is { } root && machineRoots.Contains(root))
-            || manifest.Files.Any(f => machineRoots.Contains(f.Root))
-            || dumps.SelectMany(d => d.Keys).Any(k => !RegistryGuard.Normalize(k.Path).StartsWith(@"HKCU\", StringComparison.OrdinalIgnoreCase));
-    }
+    internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps) =>
+        AdminNeeds.Parts(manifest, choice, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
 
     private static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
     {

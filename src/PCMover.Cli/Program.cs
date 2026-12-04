@@ -128,7 +128,7 @@ internal static class Program
     private static async Task<int> ImportAsync(Options options)
     {
         var from = options.Required("from");
-        var packages = FindPackages(from).Where(p => options.Names.Count == 0 || options.Names.Contains(p.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+        var packages = PackageFinder.Find(from).Where(p => options.Names.Count == 0 || options.Names.Contains(p.Name, StringComparer.OrdinalIgnoreCase)).ToList();
         if (packages.Count == 0)
         {
             Console.WriteLine($"FEHLER: keine Pakete in {from}");
@@ -156,7 +156,7 @@ internal static class Program
         var printer = new ProgressPrinter();
         var outcomes = new List<ImportOutcome>();
         var started = DateTime.UtcNow;
-        var items = packages.Select(p => new JobItem<string>(p.Name, PackageSize(p.Folder), p.Folder)).ToList();
+        var items = packages.Select(p => new JobItem<string>(p.Name, PackageFinder.Size(p.Folder), p.Folder)).ToList();
         var results = await queue.RunAsync(items, async (folder, ctx) =>
         {
             using var log = new OperationLog(Path.Combine(importOptions.BackupRoot, "logs", $"{PackageWriter.SafeFolderName(ctx.Name)}_import_log.txt"));
@@ -186,7 +186,7 @@ internal static class Program
     private static async Task<int> CheckAsync(Options options)
     {
         var failed = 0;
-        foreach (var package in FindPackages(options.Required("from")))
+        foreach (var package in PackageFinder.Find(options.Required("from")))
         {
             try
             {
@@ -230,42 +230,6 @@ internal static class Program
         }
         return failedEarly == 0 && results.All(r => r.State == JobState.Completed) ? 0 : 1;
     }
-
-    private static List<(string Name, string Folder)> FindPackages(string from)
-    {
-        if (File.Exists(Path.Combine(from, ManifestStore.ManifestFileName)))
-        {
-            return [(Path.GetFileName(Path.TrimEndingDirectorySeparator(from)), from)];
-        }
-        return Directory.Exists(from)
-            ? [.. Directory.EnumerateDirectories(from)
-                .Where(d => File.Exists(Path.Combine(d, ManifestStore.ManifestFileName)))
-                .Select(d => (ReadName(d), d))]
-            : [];
-    }
-
-    private static string ReadName(string folder)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, ManifestStore.ManifestFileName)));
-            foreach (var property in doc.RootElement.EnumerateObject())
-            {
-                if (property.Name.Equals("programName", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.String)
-                {
-                    return property.Value.GetString()!;
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            // Broken manifest: the import reports it.
-        }
-        return Path.GetFileName(folder);
-    }
-
-    private static long PackageSize(string folder) =>
-        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
 
     /// <summary>Prints a progress line when the overall value or a job state changes; checks that it never goes back.</summary>
     private sealed class ProgressPrinter : IProgress<QueueProgress>
