@@ -100,7 +100,7 @@ internal sealed class ImportPanel : UserControl
         split.Panel1.Controls.Add(_status);
         split.Panel2.Controls.Add(lower);
         Ui.KeepLowerHeight(split, 280);
-        lower.SizeChanged += (_, _) => lower.SplitterDistance = Math.Max(lower.Panel1MinSize, lower.Width * 11 / 20);
+        Ui.KeepLeftShare(lower, 0.55);
         Controls.Add(split);
         Controls.Add(optionBar);
         Controls.Add(bar);

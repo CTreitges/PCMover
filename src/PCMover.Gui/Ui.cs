@@ -113,11 +113,23 @@ internal static class Ui
         {
             if (split.Height > lower + 120)
             {
-                split.SplitterDistance = split.Height - lower - split.SplitterWidth;
+                SetDistance(split, split.Height, split.Height - lower - split.SplitterWidth);
             }
         }
         split.HandleCreated += (_, _) => Apply();
         split.SizeChanged += (_, _) => Apply();
+    }
+
+    /// <summary>Keeps the left panel at a share of the width; skipped while the container is too small.</summary>
+    public static void KeepLeftShare(SplitContainer split, double share) =>
+        split.SizeChanged += (_, _) => SetDistance(split, split.Width, (int)(split.Width * share));
+
+    private static void SetDistance(SplitContainer split, int size, int wanted)
+    {
+        if (PCMover.Core.Presentation.SplitLayout.Distance(size, wanted, split.Panel1MinSize, split.Panel2MinSize, split.SplitterWidth) is { } distance)
+        {
+            split.SplitterDistance = distance;
+        }
     }
 
     public static void ShowError(IWin32Window owner, string message) =>

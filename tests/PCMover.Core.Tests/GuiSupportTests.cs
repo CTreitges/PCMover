@@ -55,6 +55,23 @@ public class ProgressTextTests
     public void SizesAreGerman(long bytes, string expected) => Assert.Equal(expected, ProgressText.Size(bytes));
 }
 
+public class SplitLayoutTests
+{
+    [Theory]
+    [InlineData(1000, 550, 550)]
+    [InlineData(1000, 10, 25)]
+    [InlineData(1000, 990, 971)]
+    public void DistanceStaysWithinThePanelLimits(int size, int wanted, int expected) =>
+        Assert.Equal(expected, SplitLayout.Distance(size, wanted, panel1Min: 25, panel2Min: 25, splitterWidth: 4));
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(0)]
+    public void TooSmallContainerIsLeftAlone(int size) =>
+        // Regression: the import split set Max(Panel1MinSize, 55 %) = 25 for width 40, above the allowed 11 → WinForms throws.
+        Assert.Null(SplitLayout.Distance(size, size * 11 / 20, panel1Min: 25, panel2Min: 25, splitterWidth: 4));
+}
+
 public class ProgramFilterTests
 {
     private static ProgramInfo P(string name, Portability rating, bool folder) =>
