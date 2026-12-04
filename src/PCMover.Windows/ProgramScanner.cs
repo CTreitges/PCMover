@@ -118,6 +118,7 @@ public static class ProgramScanner
     private static void Complete(ProgramInfo program, IReadOnlyList<WingetEntry> winget, IReadOnlyList<ServiceInfo> services)
     {
         program.WingetId = WingetListParser.FindId(winget, program.Name);
+        program.InstallLocation ??= GuessByName(program.Name);
         if (program.InstallLocation is not null)
         {
             program.InstallLocationExists = Directory.Exists(program.InstallLocation);
@@ -130,6 +131,27 @@ public static class ProgramScanner
             }
         }
         (program.Rating, program.RatingReasons) = PortabilityRater.Rate(program);
+    }
+
+    /// <summary>
+    /// MSI packages often leave InstallLocation and DisplayIcon empty (Notepad++, PuTTY). Then a folder in Program Files
+    /// named exactly like the whole program name ("Notepad++", "PuTTY") is taken; the first word alone is not enough.
+    /// </summary>
+    private static string? GuessByName(string displayName)
+    {
+        var keywords = ProgramKeywords.From(displayName);
+        foreach (var root in new[] { KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86 })
+        {
+            foreach (var name in keywords.FullNames)
+            {
+                var candidate = Path.Combine(WindowsRoots.Resolve(root), name);
+                if (Directory.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+        return null;
     }
 
     /// <summary>Finds a program by name or winget ID, e.g. to see whether an import target is installed already.</summary>

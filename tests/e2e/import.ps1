@@ -42,7 +42,8 @@ $registry = Get-Content $registryFile -Raw | ConvertFrom-Json
 $registry.keys += [pscustomobject]@{ path = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run'; values = @([pscustomobject]@{ name = 'PCMoverEvil'; kind = 'String'; data = 'C:\evil.exe' }) }
 $registry | ConvertTo-Json -Depth 10 | Set-Content $registryFile -Encoding utf8NoBOM
 $manifest = Get-Content "$appPackage\manifest.json" -Raw | ConvertFrom-Json
-$manifest.metaFileHashes.'registry\registry.json' = (Get-FileHash $registryFile -Algorithm SHA256).Hash
+$hashEntry = $manifest.metaFileHashes.PSObject.Properties | Where-Object Name -like 'registry*registry.json'
+$hashEntry.Value = (Get-FileHash $registryFile -Algorithm SHA256).Hash
 $manifest | ConvertTo-Json -Depth 10 | Set-Content "$appPackage\manifest.json" -Encoding utf8NoBOM
 
 # --- Negative case 4: program already installed (Git is preinstalled on the runner) → skipped.
