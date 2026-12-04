@@ -1,0 +1,121 @@
+# Unit tests plus the real move: VM 1 exports 6 programs, a fresh VM 2 imports them and checks they start
+# with their settings. Runner windows-2022: winget works there (probe 2026-12-04), windows-2025 not.
+name: E2E
+
+on:
+  push:
+    branches: [master, 'feat/**', 'fix/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 1
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  unit-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/PCMover.Core.Tests --nologo
+
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build and unit tests on Windows
+        run: dotnet test PCMover.sln --nologo
+      - name: Publish CLI and test program (self-contained, single file)
+        shell: pwsh
+        run: |
+          $common = @('-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:EnableCompressionInSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true')
+          dotnet publish src/PCMover.Cli @common -o out/cli
+          dotnet publish tests/fixtures/PCMoverTestApp @common -o out/testapp
+          Get-ChildItem out -Recurse -File | ForEach-Object { "{0,10:N0}  {1}" -f $_.Length, $_.FullName }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli
+          path: out/cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testapp
+          path: out/testapp
+
+  export:
+    needs: build-windows
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli
+      - uses: actions/download-artifact@v4
+        with:
+          name: testapp
+          path: ${{ runner.temp }}/testapp
+      - name: Install test programs on the source VM
+        shell: pwsh
+        run: tests/e2e/setup-source.ps1 -TestAppDir "${{ runner.temp }}/testapp"
+      - name: Traffic light and export (parallel vs. serial)
+        shell: pwsh
+        run: tests/e2e/export.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -OutDir "${{ runner.temp }}/pkgs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            ${{ runner.temp }}/pkgs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-extra
+          path: ${{ runner.temp }}/pkgs-extra
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: export-logs
+          path: |
+            ${{ runner.temp }}/pkgs/**/export_log.txt
+            ${{ runner.temp }}/pkgs*.json
+
+  import:
+    needs: export
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli
+          path: ${{ runner.temp }}/cli
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: ${{ runner.temp }}/pkgs
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages-extra
+          path: ${{ runner.temp }}/pkgs-extra
+      - name: Import on a fresh VM and check the programs
+        shell: pwsh
+        run: tests/e2e/import.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -Packages "${{ runner.temp }}/pkgs" -ExtraPackages "${{ runner.temp }}/pkgs-extra" -Work "${{ runner.temp }}/work"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: import-logs
+          path: ${{ runner.temp }}/work/backup/logs
