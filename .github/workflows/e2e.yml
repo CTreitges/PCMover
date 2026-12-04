@@ -159,6 +159,8 @@ jobs:
         shell: pwsh
         run: tests/e2e/setup-source.ps1 -TestAppDir "${{ runner.temp }}/testapp" -DataMegaBytes 1500 -VlcDataMegaBytes 1500
       - name: Switch comparison old (v2.0.0) vs. new - start time and size
+        # A measuring problem must not hide the GUI test after it.
+        continue-on-error: true
         shell: pwsh
         run: |
           git fetch --depth 1 origin tag v2.0.0

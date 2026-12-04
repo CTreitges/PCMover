@@ -1,4 +1,5 @@
 using Microsoft.Win32;
+using PCMover.Core.Logging;
 using PCMover.Core.Model;
 using PCMover.Windows;
 
@@ -181,5 +182,64 @@ public sealed class RegistryIoTests : IDisposable
         Assert.Single(blocked);
         using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         Assert.Null(run?.GetValue("PCMoverTestEvil"));
+    }
+}
+
+/// <summary>
+/// Import extends the real user PATH (HKCU\Environment) of the CI runner and restores it afterwards. The target's PATH
+/// must stay byte-identical in front of the new entry: %VAR% entries unexpanded, value kind REG_EXPAND_SZ kept, and the
+/// backup holds the raw text (review t3-1).
+/// </summary>
+public sealed class PathImportTests : IDisposable
+{
+    private const string ForeignEntry = @"%PCMOVER_TEST_ROOT%\tools";
+    private readonly RegistryKey _environment = Registry.CurrentUser.OpenSubKey("Environment", writable: true)!;
+    private readonly object? _savedValue;
+    private readonly RegistryValueKind _savedKind;
+    private readonly string _work = Path.Combine(Path.GetTempPath(), "pcmover-path-" + Guid.NewGuid().ToString("N"));
+
+    public PathImportTests()
+    {
+        _savedValue = _environment.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+        _savedKind = _savedValue is null ? RegistryValueKind.ExpandString : _environment.GetValueKind("Path");
+    }
+
+    [Fact]
+    public void KeepsUnexpandedEntriesAndValueKind()
+    {
+        var before = ((_savedValue as string ?? "").TrimEnd(';') + ";" + ForeignEntry).TrimStart(';');
+        _environment.SetValue("Path", before, RegistryValueKind.ExpandString);
+        var install = Path.Combine(_work, "App");
+        var backup = Path.Combine(_work, "backup");
+        var manifest = new PackageManifest
+        {
+            ProgramName = "PathTest",
+            PathEntries = [new PathEntry { Scope = "User", RelativeToInstall = "bin" }],
+        };
+        using var log = new OperationLog(null);
+
+        WindowsImporter.AddPathEntries(manifest, install, backup, isAdmin: false, log, []);
+
+        var after = (string)_environment.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames)!;
+        Assert.Equal(RegistryValueKind.ExpandString, _environment.GetValueKind("Path"));
+        Assert.Equal(before + ";" + Path.Combine(install, "bin"), after);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(backup, "PATH_User_vorher.txt")));
+    }
+
+    public void Dispose()
+    {
+        if (_savedValue is null)
+        {
+            _environment.DeleteValue("Path", throwOnMissingValue: false);
+        }
+        else
+        {
+            _environment.SetValue("Path", _savedValue, _savedKind);
+        }
+        _environment.Dispose();
+        if (Directory.Exists(_work))
+        {
+            Directory.Delete(_work, recursive: true);
+        }
     }
 }

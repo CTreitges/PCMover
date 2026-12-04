@@ -13,12 +13,15 @@ Add-Type -Namespace PCMoverE2E -Name Win32 -MemberDefinition @'
 '@
 
 function Measure-Start([string] $File, [string[]] $Arguments, [string[]] $Titles) {
+    # v3 starts "winget list" in the background; a leftover run of the previous start must not slow this one.
+    $idle = [Diagnostics.Stopwatch]::StartNew()
+    while ((Get-Process winget -ErrorAction SilentlyContinue) -and $idle.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 200 }
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = if ($Arguments) { Start-Process $File -ArgumentList $Arguments -PassThru } else { Start-Process $File -PassThru }
     try {
         while ($watch.Elapsed.TotalSeconds -lt 120) {
             foreach ($title in $Titles) {
-                $hwnd = [PCMoverE2E.Win32]::FindWindow($null, $title)
+                $hwnd = [PCMoverE2E.Win32]::FindWindow([NullString]::Value, $title)
                 if ($hwnd -ne [IntPtr]::Zero -and [PCMoverE2E.Win32]::IsWindowVisible($hwnd)) {
                     return [int]$watch.Elapsed.TotalMilliseconds
                 }
@@ -50,5 +53,5 @@ foreach ($round in 1..3) {
 $newMb = (Get-Item $Gui).Length / 1MB
 $oldMb = (Get-Item $oldExe).Length / 1MB
 $de = [Globalization.CultureInfo]::GetCultureInfo('de-DE')
-"STARTZEIT-CHECK: neu $(Get-Median $newRuns) ms, alt $(Get-Median $oldRuns) ms (Median aus 3, bis Hauptfenster sichtbar, erster Start neu $($newRuns[0]) ms)"
+"STARTZEIT-CHECK: neu $(Get-Median $newRuns) ms, alt $(Get-Median $oldRuns) ms (Median aus 3 bis Hauptfenster sichtbar; alt lädt die Programmliste vor dem Fenster, neu danach im Hintergrund; erster Start neu $($newRuns[0]) ms)"
 "GROESSEN-CHECK: neu $($newMb.ToString('0.0', $de)) MB, alt $($oldMb.ToString('0.00', $de)) MB"

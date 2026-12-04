@@ -217,7 +217,7 @@ public static class WindowsImporter
     internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps) =>
         AdminNeeds.Parts(manifest, choice, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
 
-    private static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
+    internal static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
     {
         lock (PathLock)
         {

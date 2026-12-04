@@ -12,10 +12,24 @@ New-Item -ItemType Directory -Force $Work | Out-Null
 # --- Existing data on the target PC that the import must keep (PFLICHT:daten-erhalt).
 New-Item -Path 'HKCU:\Software\PCMoverTestApp' -Force | Out-Null
 1..5 | ForEach-Object { Set-ItemProperty 'HKCU:\Software\PCMoverTestApp' -Name "Fremd$_" -Value "vorher-$_" }
-$userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
-$dummies = 1..3 | ForEach-Object { "C:\PCMoverFremd$_" }
-[Environment]::SetEnvironmentVariable('PATH', (($userPath, ($dummies -join ';')) -join ';').Trim(';'), 'User')
-$machinePathBefore = [Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';' | Where-Object { $_ }
+# PATH is compared raw (registry text with %VAR% unexpanded, plus value kind): the .NET/PowerShell environment API
+# expands REG_EXPAND_SZ on read and would hide a rewritten PATH.
+$pathKeys = @{
+    User    = 'HKCU:\Environment'
+    Machine = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+}
+function Get-RawPath([string] $Scope) {
+    $key = Get-Item $pathKeys[$Scope]
+    [pscustomobject]@{
+        Value = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        Kind  = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+    }
+}
+$userPath = (Get-RawPath User).Value
+$dummies = @('C:\PCMoverFremd1', 'C:\PCMoverFremd2', '%PCMOVER_FREMD%\bin')
+Set-ItemProperty $pathKeys.User -Name Path -Type ExpandString -Value ((($userPath, ($dummies -join ';')) -join ';').Trim(';'))
+$machineBefore = Get-RawPath Machine
+$machinePathBefore = $machineBefore.Value -split ';' | Where-Object { $_ }
 
 # --- Negative case 1: package of PCMover v2.
 $v2 = "$Work\v2\Alt"
@@ -98,14 +112,18 @@ $errors = ($checks.Count - $started) + ($checks.Count - $settings) + $(if ($impo
 
 # --- Existing data still there?
 $foreignKept = @(1..5 | Where-Object { (Get-ItemProperty 'HKCU:\Software\PCMoverTestApp' -Name "Fremd$_" -ErrorAction SilentlyContinue)."Fremd$_" -eq "vorher-$_" }).Count
-$userPathAfter = [Environment]::GetEnvironmentVariable('PATH', 'User') -split ';'
+$userRawAfter = Get-RawPath User
+$userPathAfter = $userRawAfter.Value -split ';'
 $dummiesKept = @($dummies | Where-Object { $userPathAfter -contains $_ }).Count
-$machineAfter = [Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';'
+$machineRawAfter = Get-RawPath Machine
+$machineAfter = $machineRawAfter.Value -split ';'
 $machineKept = @($machinePathBefore | Where-Object { $machineAfter -contains $_ }).Count
+$kindsKept = @(($userRawAfter.Kind -eq 'ExpandString'), ($machineRawAfter.Kind -eq $machineBefore.Kind) | Where-Object { $_ }).Count
+"PATH-Typ: Benutzer $($userRawAfter.Kind), System $($machineRawAfter.Kind) (vorher $($machineBefore.Kind))"
 
 $yes = { param($b) if ($b) { 'ja' } else { 'nein' } }
 "E2E-ERGEBNIS: $started/$($checks.Count) gestartet, Einstellungen $settings/$($checks.Count), $errors Fehler"
 "NEGATIV-CHECK: v2 abgelehnt $(& $yes $v2Rejected), manipuliert abgelehnt $(& $yes $tamperRejected), Run-Schlüssel gesperrt $(& $yes $runBlocked), vorhandenes übersprungen $(& $yes $gitSkipped), Fehler $(@($v2Rejected, $tamperRejected, $runBlocked, $gitSkipped | Where-Object { -not $_ }).Count)"
-"DATENERHALT-CHECK: Registry-Werte $foreignKept/5 erhalten, Benutzer-PATH $dummiesKept/3 erhalten, System-PATH $machineKept/$($machinePathBefore.Count) erhalten, Fehler $((5 - $foreignKept) + (3 - $dummiesKept) + ($machinePathBefore.Count - $machineKept))"
-if ($errors -gt 0 -or -not ($v2Rejected -and $tamperRejected -and $runBlocked -and $gitSkipped) -or $foreignKept -lt 5 -or $dummiesKept -lt 3) { exit 1 }
+"DATENERHALT-CHECK: Registry-Werte $foreignKept/5 erhalten, Benutzer-PATH $dummiesKept/3 erhalten, System-PATH $machineKept/$($machinePathBefore.Count) erhalten, PATH-Typ $kindsKept/2 erhalten, Fehler $((5 - $foreignKept) + (3 - $dummiesKept) + ($machinePathBefore.Count - $machineKept) + (2 - $kindsKept))"
+if ($errors -gt 0 -or -not ($v2Rejected -and $tamperRejected -and $runBlocked -and $gitSkipped) -or $foreignKept -lt 5 -or $dummiesKept -lt 3 -or $machineKept -lt $machinePathBefore.Count -or $kindsKept -lt 2) { exit 1 }
 exit 0
