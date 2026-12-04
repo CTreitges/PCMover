@@ -1,171 +1,113 @@
-# PCMover - Programm Export/Import Tool
+# PCMover 3 – Programme von einem Windows-PC auf einen anderen umziehen
 
-Ein Windows-Tool zum vollstaendigen 1:1 Klonen von Programmen zwischen PCs. Programme werden mit allen Dateien, Einstellungen, Verknuepfungen und Konfigurationen exportiert und auf dem Ziel-PC wiederhergestellt — ohne manuelle Nacharbeit.
+PCMover exportiert installierte Programme samt Einstellungen auf dem alten PC und importiert sie auf dem neuen.
+Programme mit winget-ID werden auf dem Ziel-PC frisch installiert, danach übernimmt PCMover ihre Einstellungen.
+Programme ohne winget-ID werden als Datei-Klon übertragen. Vor dem Export zeigt eine Ampel, was sich übertragen lässt.
 
-## Konzept
+Version 3 ist ein Neubau in C#/.NET 10. Die PowerShell-Version 2.0.0 liegt weiter im
+[Release v2.0.0](https://github.com/CTreitges/PCMover/releases/tag/v2.0.0); ihre Pakete kann Version 3 nicht lesen.
 
-PCMover erstellt eine vollstaendige Kopie eines installierten Programms, die auf einem anderen PC importiert werden kann. Dabei wird nicht nur der Programmordner kopiert, sondern alles was zum Betrieb noetig ist:
+## Download und Start
 
-| Komponente | Beschreibung | Warum wichtig |
+1. `PCMover.exe` aus dem [neuesten Release](https://github.com/CTreitges/PCMover/releases/latest) laden.
+2. Doppelklick. Die EXE bringt .NET mit, es muss nichts installiert werden (Windows 10/11, 64 Bit).
+3. Windows SmartScreen warnt, weil die EXE nicht signiert ist: „Weitere Informationen“ → „Trotzdem ausführen“.
+
+Für den Import braucht PCMover meist Administratorrechte (Dienste, Aufgaben, Programme-Ordner, HKLM). Fehlen sie,
+nennt PCMover vor dem Start, welche Teile Admin brauchen, und bietet den Neustart als Administrator an.
+
+## Exportieren (alter PC)
+
+1. Tab „Exportieren“: die Liste zeigt alle Programme mit Ampel, Größe und winget-ID.
+2. Programme anhaken, Zielordner wählen, Anzahl gleichzeitiger Exporte einstellen (1–8, Standard: bis 4).
+3. „Exportieren“: jedes Programm hat eine eigene Zeile mit Fortschrittsleiste, Status, Restzeit und „Abbrechen“;
+   darunter steht die Gesamtleiste. Die Leisten rechnen nach Bytes und laufen nie rückwärts.
+4. Das Fenster bleibt während des Exports bedienbar. Abbrechen stoppt nur das eine Programm; sein Paket gilt als
+   unvollständig und wird beim Import abgelehnt. Fehler eines Programms halten die anderen nicht an.
+
+Jedes Programm wird ein eigener Ordner im Zielordner. Diesen Ordner per USB-Stick oder Netzwerk auf den neuen PC
+kopieren.
+
+## Importieren (neuer PC)
+
+1. Tab „Importieren“: Paketordner wählen, „Pakete laden“. Jedes Paket erscheint mit Ampel, Inhalt und Prüfergebnis.
+2. Einstellungen: „winget verwenden“ (Standard an), „Ohne winget: Datei-Klon versuchen“ (wenn winget fehlt oder ein
+   Programm dort nicht installierbar ist), „Dienste/Aufgaben mit Befehlen außerhalb des Programms erlauben“ (Standard
+   aus).
+3. „Importieren“. Ist ein Programm schon installiert, fragt PCMover je Programm: „Überspringen“, „Nur Einstellungen“
+   oder „Komplett ersetzen“. Nichts wird still überschrieben.
+4. Vor jedem Schreiben sichert PCMover die betroffenen Dateien und Registry-Werte nach
+   `Dokumente\PCMover_Backups\<Programm>_<Zeit>`. Am Ende steht ein Bericht je Programm.
+
+Registry-Werte und PATH-Einträge des Ziel-PCs, die das Paket nicht nennt, bleiben unverändert.
+
+## Die Ampel
+
+| Farbe | Bedeutung | Beispiele |
 |---|---|---|
-| Programmdateien | Installationsordner (`Program Files`) | Das Programm selbst |
-| AppData | Roaming, Local, LocalLow | Benutzereinstellungen, Cache, Konfiguration |
-| Registry (HKCU/HKLM) | Software-Keys, Uninstall-Eintraege | Programm ist im System "registriert" |
-| Registry (HKCR) | Datei-Assoziationen, ProgIDs | Doppelklick auf Dateien oeffnet das richtige Programm |
-| Start-Menü | Verknuepfungen im Startmenue | Programm ist im Startmenue auffindbar |
-| Desktop | Desktop-Verknuepfungen | Schnellzugriff ueber Desktop-Icon |
-| PATH-Eintraege | Umgebungsvariable PATH | CLI-Tools sind im Terminal erreichbar |
-| Windows-Dienste | Hintergrunddienste des Programms | Dienste laufen nach Import automatisch |
-| Geplante Tasks | Scheduled Tasks (Task Scheduler) | Automatische Hintergrundaufgaben funktionieren |
-| Dokumente | Programmbezogene Ordner in `Dokumente` | Benutzerdaten und Projekte |
+| Grün | portierbar | Programm mit winget-ID |
+| Gelb | portierbar mit Hinweis | keine winget-ID (Datei-Klon), Ordner außerhalb von „Programme“, Windows-Dienst (Import braucht Admin), sehr groß |
+| Rot | nicht portierbar, wird nicht exportiert | Treiber und Kernel-Dienste, Windows-Komponenten, Microsoft-Store-Apps, weder Ordner noch winget-ID |
 
-## Features
+Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch rote Laufzeit- und Systempakete ein.
 
-- **1:1 Programm-Klon**: Vollstaendiger Export aller Programmkomponenten
-- **Automatischer Import**: Programme funktionieren nach Import sofort ohne manuelle Schritte
-- **Windows Forms GUI**: Benutzerfreundliche grafische Oberflaeche mit klaren Anleitungen
-- **Fortschrittsanzeige**: Visuelle Fortschrittsleisten fuer Export und Import
-- **Multithreading**: Parallele Verarbeitung fuer schnellere Export/Import-Operationen (bis zu 4 gleichzeitige Jobs)
-- **Intelligente Erkennung**: Verknuepfungen werden sowohl ueber Programmname als auch ueber Zielpfad erkannt
-- **Datei-Assoziationen**: HKCR-Registry wird exportiert, damit Dateitypen korrekt zugeordnet bleiben
-- **PATH-Migration**: Programmbezogene PATH-Eintraege werden auf dem Ziel-PC ergaenzt (ohne Duplikate)
-- **Dienste-Management**: Windows-Dienste werden erkannt und nach Import automatisch gestartet
-- **Task-Migration**: Geplante Tasks werden als XML exportiert und auf dem Ziel-PC registriert
+## Was ein Paket enthält (Format v3)
 
-## Verwendung
+- `manifest.json` mit `formatVersion: 3`: Programmname, Version, winget-ID, Installationsort, Ampel, Liste aller
+  Dateien mit Größe und SHA-256, PATH-Einträge, Dienste, geplante Aufgaben.
+- Programmordner (nur beim Datei-Klon), AppData (Roaming, Local, LocalLow), Registry-Schlüssel des Programms
+  (`registry/registry.json`), Verknüpfungen aus Startmenü und Desktop, Aufgaben als XML.
+- `export_log.txt`: jede Komponente steht genau einmal darin (kopiert, übersprungen oder Fehler).
 
-### Starten
+Beim Import prüft PCMover jedes Paket: Hash jeder Datei, keine Pfade außerhalb der bekannten Ordner (kein `..`),
+Registry nur unterhalb des Programms. Schlüssel wie `…\Run`, `Winlogon` oder Image File Execution Options werden
+gesperrt und im Bericht genannt. v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu
+exportieren“ abgelehnt, unvollständige Pakete ebenso.
 
-Doppelklick auf `Start-PCMover.bat` oder in PowerShell:
+## Kommandozeile
 
-```powershell
-powershell -ExecutionPolicy Bypass -File PCMover.ps1
-```
-
-### Programme exportieren
-
-1. Oeffne den Tab "Programme exportieren"
-2. Waehle die zu exportierenden Programme per Checkbox aus
-3. Waehle den Export-Ordner (Standard: `Dokumente\PCMover_Exports`)
-4. Klicke auf "Ausgewaehlte exportieren"
-
-Der Export sammelt automatisch alle Komponenten:
-- Programmdateien aus dem Installationsordner
-- Einstellungen aus AppData (Roaming, Local, LocalLow)
-- Registry-Eintraege (HKCU, HKLM und HKCR fuer Datei-Assoziationen)
-- Start-Menü und Desktop-Verknuepfungen (Name- und Zielpfad-Matching)
-- Programmbezogene PATH-Eintraege
-- Zugehoerige Windows-Dienste (Name und Startmodus)
-- Geplante Tasks als XML
-
-### Programme importieren
-
-**Schritt 1:** Waehle den Export-Ordner (enthaelt die exportierten Programme)
-- Klicke auf "Durchsuchen" oder nutze den Standard-Pfad
-
-**Schritt 2:** Waehle ein Programm aus der Liste
-- Klicke auf eine Zeile in der Programmliste
-- Details werden unten angezeigt (Komponenten, PATH-Eintraege, Dienste, Tasks)
-
-**Schritt 3:** Klicke auf "Einstellungen importieren"
-
-Der Import stellt automatisch wieder her:
-1. Programmdateien und AppData (parallel via Multithreading)
-2. Registry-Eintraege (HKCU, HKLM, HKCR)
-3. Start-Menü und Desktop-Verknuepfungen
-4. PATH-Eintraege (fehlende werden ergaenzt, vorhandene nicht dupliziert)
-5. Windows-Dienste werden gestartet (wenn Startmodus "Automatisch")
-6. Geplante Tasks werden im Task Scheduler registriert
-
-## Export-Struktur
+Für Skripte und die Tests gibt es `pcmover-cli.exe` (nicht im Release, Bau siehe unten):
 
 ```
-PCMover_Exports/
-└── ProgrammName/
-    ├── manifest.json          # Metadaten, Komponentenliste, PATH, Dienste, Tasks
-    ├── export_log.txt         # Export-Protokoll
-    ├── ProgramFiles/          # Programmdateien (Installationsordner)
-    ├── AppData_Roaming/       # Roaming-Einstellungen
-    ├── AppData_Local/         # Lokale Einstellungen
-    ├── AppData_LocalLow/      # LocalLow-Einstellungen
-    ├── Registry/              # Registry-Eintraege (.reg)
-    │   ├── HKCU_*.reg         # Benutzer-Registry
-    │   ├── HKLM_*.reg         # System-Registry
-    │   └── HKCR_*.reg         # Datei-Assoziationen
-    ├── Shortcuts/             # Verknuepfungen
-    │   ├── StartMenu/         # Start-Menü (.lnk Dateien)
-    │   └── Desktop/           # Desktop (.lnk Dateien)
-    ├── ScheduledTasks/        # Geplante Tasks (.xml Dateien)
-    └── Documents/             # Programmbezogene Dokumenten-Ordner
+pcmover-cli list [--json]
+pcmover-cli export --out <ordner> [--parallel <n>] <programm> [<programm> ...]
+pcmover-cli check --from <ordner>
+pcmover-cli import --from <ordner> [--conflict skip|settings|replace] [--no-winget] [--no-fallback]
+                   [--allow-external-commands] [--backup <ordner>] [<programm> ...]
 ```
 
-### manifest.json Felder
+Exit-Code 0 = alles in Ordnung, 1 = mindestens ein Programm fehlgeschlagen, 2 = falscher Aufruf.
 
-| Feld | Beschreibung |
+## Grenzen
+
+- Datei-Klon: Programme ohne winget-ID können auf dem Ziel-PC Laufzeitbibliotheken vermissen (darum gelb).
+- Lizenzen, die an die Hardware gebunden sind, und Treiber lassen sich nicht übertragen; Treiber sind rot.
+- Datei-Zuordnungen (`HKCR\Applications\<exe>\shell`) übernimmt PCMover nicht; die setzt der winget-Installer.
+- Die winget-Wahl ist ein Schalter vor dem Import („Ohne winget: Datei-Klon versuchen“), keine Rückfrage je Programm.
+- Die Meldung „Adminrechte fehlen“ und der Neustart als Administrator liefen in den automatischen Tests nie, weil
+  der Testrechner immer Admin ist.
+- Schließen während eines Exports oder Imports fragt nach und bricht dann ab, wartet aber nicht, bis der laufende
+  Schritt sauber beendet ist. Darum während eines Imports das Fenster offen lassen.
+- Allgemeine Benutzerdaten (Dokumente, Bilder) zieht PCMover nicht um, nur programmbezogene Ordner.
+- Nur Windows 10/11 x64. Die EXE ist nicht signiert.
+
+## Bauen und testen
+
+Voraussetzung: .NET 10 SDK.
+
+```
+dotnet test PCMover.sln
+dotnet publish src/PCMover.Gui -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out/gui
+```
+
+| Projekt | Inhalt |
 |---|---|
-| `ProgramName` | Name des Programms |
-| `ExportDate` | Datum und Uhrzeit des Exports |
-| `InstallLocation` | Urspruenglicher Installationspfad |
-| `Components` | Liste aller exportierten Komponenten (Typ, Quell-/Zielpfad) |
-| `PathEntries` | Programmbezogene PATH-Eintraege |
-| `Services` | Zugehoerige Windows-Dienste (Name, Anzeigename, Startmodus) |
-| `ScheduledTasks` | Geplante Tasks (Name, Pfad, XML-Datei) |
+| `src/PCMover.Core` | Paketformat, Warteschlange, Fortschritt, Ampel, Prüfungen (läuft auch unter Linux) |
+| `src/PCMover.Windows` | Programmerkennung, Registry, Dienste, Aufgaben, Verknüpfungen, PATH, winget |
+| `src/PCMover.Cli` | Kommandozeile `pcmover-cli` |
+| `src/PCMover.Gui` | Oberfläche, wird zu `PCMover.exe` |
+| `tests/` | Unit-Tests, UI-Automation und die Skripte des Workflows `E2E` |
 
-## Wie funktioniert die Erkennung?
-
-### Programmdaten finden
-PCMover sucht anhand des **ersten Worts** des Programmnamens nach zusammengehoerenden Daten:
-- AppData-Ordner die den Programmnamen enthalten
-- Dokumenten-Ordner die den Programmnamen enthalten
-- Registry-Keys unter `HKCU\SOFTWARE`, `HKLM\SOFTWARE`, `HKLM\SOFTWARE\WOW6432Node`
-
-### Verknuepfungen finden
-Verknuepfungen werden ueber **zwei Methoden** erkannt:
-1. **Name-Matching**: Der Dateiname der `.lnk`-Datei enthaelt den Programmnamen
-2. **Zielpfad-Matching**: Das Ziel der Verknuepfung zeigt auf den Installationsordner
-
-Dadurch werden auch Verknuepfungen gefunden die anders benannt sind als das Programm.
-
-### Datei-Assoziationen finden
-HKCR wird durchsucht nach:
-- `HKCR\Applications\*ProgrammName*` — Programmregistrierungen
-- `HKCR\Applications\<exe-name>.exe` — Fuer jede EXE im Installationsordner (max. 5)
-
-### Windows-Dienste finden
-Dienste werden ueber ihren **Ausfuehrungspfad** (`PathName`) erkannt:
-- Pfad enthaelt den Programmnamen, oder
-- Pfad enthaelt den Installationsordner
-
-### Geplante Tasks finden
-Tasks werden erkannt wenn:
-- Der Task-Name oder Task-Pfad den Programmnamen enthaelt, oder
-- Die auszufuehrende Aktion (`Execute`) auf den Installationsordner oder Programmnamen verweist
-
-## Hinweise
-
-- **Administratorrechte**: Dringend empfohlen fuer vollstaendigen Zugriff auf Registry (HKLM), Programmdateien, Windows-Dienste und geplante Tasks
-- **Gleiche Windows-Version**: Export und Import sollten auf der gleichen Windows-Version erfolgen (z.B. Windows 11 → Windows 11)
-- **Pfadunterschiede**: Wenn der Benutzername auf dem Ziel-PC anders ist, koennen Pfade in Registry-Eintraegen und Verknuepfungen abweichen
-- **Antivirensoftware**: Kann den Import von Programmdateien oder Registry-Eintraegen blockieren — ggf. temporaer deaktivieren
-- **Neustart**: Nach dem Import kann ein Neustart erforderlich sein, damit Windows-Dienste und PATH-Aenderungen vollstaendig wirksam werden
-
-## Systemanforderungen
-
-- Windows 10/11
-- PowerShell 5.0 oder hoeher
-- .NET Framework (fuer Windows Forms)
-- Administratorrechte (empfohlen)
-
-## Verwendete Microsoft Tools
-
-| Tool | Verwendung |
-|---|---|
-| `robocopy` | Kopieren von Dateien und Ordnern (parallel) |
-| `reg export` / `reg import` | Registry-Eintraege exportieren und importieren |
-| `Get-ItemProperty` | Installierte Programme aus Registry auflisten |
-| `WScript.Shell` COM | Verknuepfungen (.lnk) lesen und Zielpfad pruefen |
-| `Get-ScheduledTask` / `Export-ScheduledTask` | Geplante Tasks erkennen und als XML exportieren |
-| `schtasks /create` | Geplante Tasks aus XML importieren |
-| `Get-WmiObject Win32_Service` | Windows-Dienste erkennen |
-| `Start-Service` | Windows-Dienste nach Import starten |
-| `[System.Environment]::SetEnvironmentVariable` | PATH-Eintraege setzen |
+Der Workflow `E2E` (`.github/workflows/e2e.yml`) exportiert auf einer Windows-VM sechs echte Programme parallel und
+importiert sie auf einer frischen zweiten VM, prüft Start und Einstellungen, die Negativfälle und die Oberfläche per
+UI-Automation. Der Job `release` liefert `PCMover.exe` mit Prüfsumme als Artefakt.

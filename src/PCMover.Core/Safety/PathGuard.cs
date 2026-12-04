@@ -1,0 +1,109 @@
+using System.Text.RegularExpressions;
+
+namespace PCMover.Core.Safety;
+
+/// <summary>
+/// Keeps relative paths from a package inside their root folder (threat T2: path escape).
+/// Accepts both \ and / as separators, so packages made on Windows are checked the same way in tests on Linux.
+/// </summary>
+public static partial class PathGuard
+{
+    public static bool IsSafeRelative(string relative, out string reason)
+    {
+        reason = "";
+        if (string.IsNullOrEmpty(relative))
+        {
+            return true;
+        }
+        if (relative.StartsWith('\\') || relative.StartsWith('/'))
+        {
+            reason = "absoluter Pfad";
+            return false;
+        }
+        if (relative.Contains(':'))
+        {
+            reason = "Laufwerksangabe oder Datenstrom im Pfad";
+            return false;
+        }
+        // Check the path the way Windows will read it (review round 2: "Windows.\System32" became C:\Windows\System32).
+        foreach (var segment in relative.Split('\\', '/'))
+        {
+            if (segment == "..")
+            {
+                reason = "Pfad verlässt den Zielordner (..)";
+                return false;
+            }
+            if (segment.Trim().Length == 0 || segment == ".")
+            {
+                reason = "leerer Pfadteil";
+                return false;
+            }
+            if (segment.EndsWith('.') || segment.EndsWith(' ') || segment.StartsWith(' '))
+            {
+                reason = "Pfadteil endet mit Punkt oder Leerzeichen (Windows würde ihn umdeuten)";
+                return false;
+            }
+            if (ShortName().IsMatch(segment))
+            {
+                reason = "Kurzname (8.3) im Pfad";
+                return false;
+            }
+            if (DeviceName().IsMatch(segment))
+            {
+                reason = "Gerätename im Pfad";
+                return false;
+            }
+        }
+        if (relative.IndexOfAny(['\0', '<', '>', '"', '|', '?', '*']) >= 0)
+        {
+            reason = "ungültiges Zeichen im Pfad";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Combines root and relative path; throws if the result would leave the root.</summary>
+    public static string Resolve(string rootDirectory, string relative)
+    {
+        if (!IsSafeRelative(relative, out var reason))
+        {
+            throw new UnsafePackageException($"Unsicherer Pfad „{relative}“: {reason}");
+        }
+        var root = Path.GetFullPath(rootDirectory);
+        var normalized = relative.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+        var full = Path.GetFullPath(Path.Combine(root, normalized));
+        var rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!full.Equals(root, comparison) && !full.StartsWith(rootWithSeparator, comparison))
+        {
+            throw new UnsafePackageException($"Unsicherer Pfad „{relative}“: liegt außerhalb von {root}");
+        }
+        return full;
+    }
+
+    /// <summary>Relative path of <paramref name="path"/> below <paramref name="root"/>, or null if it is not below it.</summary>
+    public static string? RelativeIfBelow(string root, string path)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (p.Equals(r, comparison))
+        {
+            return "";
+        }
+        // A drive root (C:\ or /) keeps its separator after trimming; do not add a second one.
+        var prefix = r.EndsWith(Path.DirectorySeparatorChar) ? r : r + Path.DirectorySeparatorChar;
+        return p.StartsWith(prefix, comparison) ? p[prefix.Length..] : null;
+    }
+
+    // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.
+    [GeneratedRegex(@"~\d", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortName();
+
+    // CON, PRN, AUX, NUL, COM1–9, LPT1–9, also with an extension (nul.txt): Windows opens the device.
+    [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DeviceName();
+}
+
+/// <summary>The package would write outside its allowed places or was changed after the export.</summary>
+public sealed class UnsafePackageException(string message) : Exception(message);

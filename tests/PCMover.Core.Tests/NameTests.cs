@@ -1,0 +1,77 @@
+using PCMover.Core.Model;
+
+namespace PCMover.Core.Tests;
+
+public class ProgramKeywordsTests
+{
+    [Theory]
+    [InlineData("VLC media player", "vlc")]
+    [InlineData("PuTTY release 0.83 (64-bit)", "PuTTY")]
+    [InlineData("WinMerge 2.16.44.0 x64", "WinMerge")]
+    [InlineData("Notepad++ (64-bit x64)", "Notepad++")]
+    [InlineData("PCMover Test App", "PCMoverTestApp")]
+    [InlineData("PCMover Test App", "PCMover Test App")]
+    public void FindsOwnFolderNames(string displayName, string folder) =>
+        Assert.True(ProgramKeywords.From(displayName).Matches(folder), string.Join(",", ProgramKeywords.From(displayName).Words));
+
+    [Theory]
+    [InlineData("Microsoft Visual C++ 2015-2022 Redistributable (x64)", "Microsoft")]
+    [InlineData("VLC media player", "VideoLAN")]
+    [InlineData("Notepad++ (64-bit x64)", "Notepad")]
+    public void DoesNotMatchForeignFolders(string displayName, string folder) =>
+        Assert.False(ProgramKeywords.From(displayName).Matches(folder));
+
+    [Fact]
+    public void ShortcutNamesAreMatched()
+    {
+        var keywords = ProgramKeywords.From("VLC media player");
+        Assert.True(keywords.MentionedIn("VLC media player.lnk"));
+        Assert.False(keywords.MentionedIn("Notepad++.lnk"));
+    }
+
+    [Fact]
+    public void SharedFirstWordIsNoMention()
+    {
+        var keywords = ProgramKeywords.From("PCMover Test App");
+        Assert.False(keywords.MentionedIn("PCMover Test Service.lnk"));
+        Assert.False(keywords.MentionedIn("PCMoverTestTask.x"));
+        Assert.True(keywords.MentionedIn("PCMover Test App.lnk"));
+    }
+}
+
+public class WingetListParserTests
+{
+    private const string German = "\r   - \r   \\ \r" + """
+        Name                                Id                         Version      Verfügbar  Quelle
+        -----------------------------------------------------------------------------------------------
+        Notepad++ (64-bit x64)              Notepad++.Notepad++        8.8.1                   winget
+        VLC media player                    VideoLAN.VLC               3.0.21                  winget
+        PuTTY release 0.83 (64-bit)         PuTTY.PuTTY                0.83.0.0     0.84.0.0   winget
+        WinMerge 2.16.44.0 x64              WinMerge.WinMerge          2.16.44.0               winget
+        Microsoft Visual C++ 2015-2022 Red… Microsoft.VCRedist.2015+.… 14.40.33810.0           winget
+        """;
+
+    [Fact]
+    public void ParsesColumnsFromHeader()
+    {
+        var entries = WingetListParser.Parse(German);
+        Assert.Equal(4, entries.Count); // the truncated ID is dropped
+        Assert.Equal("PuTTY.PuTTY", WingetListParser.FindId(entries, "PuTTY release 0.83 (64-bit)"));
+        Assert.Equal("VideoLAN.VLC", WingetListParser.FindId(entries, "VLC media player"));
+        Assert.Null(WingetListParser.FindId(entries, "Git"));
+    }
+
+    [Fact]
+    public void TruncatedNamesMatchByPrefix()
+    {
+        var entries = new[] { new WingetEntry("Microsoft Visual Studio Code (Us…", "Microsoft.VisualStudioCode") };
+        Assert.Equal("Microsoft.VisualStudioCode", WingetListParser.FindId(entries, "Microsoft Visual Studio Code (User)"));
+    }
+
+    [Fact]
+    public void EmptyOrBrokenOutputGivesNothing()
+    {
+        Assert.Empty(WingetListParser.Parse(""));
+        Assert.Empty(WingetListParser.Parse("Es wurde kein installiertes Paket gefunden."));
+    }
+}

@@ -33,3 +33,7 @@ logs/
 
 # Registry backup files
 *.reg.bak
+bin/
+obj/
+*.user
+artifacts/

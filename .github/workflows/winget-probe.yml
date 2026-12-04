@@ -1,0 +1,46 @@
+# Probe: is winget usable on the GitHub Windows runners? (goal 2026-12-04-pcmover-v3, check A2)
+# Context7: /microsoft/winget-cli - Repair-WinGetPackageManager -AllUsers installs winget machine-wide (admin, not SYSTEM)
+name: winget-probe
+
+on:
+  push:
+    branches: [feat/v3-dotnet]
+    paths: [.github/workflows/winget-probe.yml]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Install winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module Microsoft.WinGet.Client -Force -Scope AllUsers -Repository PSGallery
+          Repair-WinGetPackageManager -AllUsers -Latest -Force
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+          $wg = Get-Command winget -ErrorAction SilentlyContinue
+          if (-not $wg) {
+            $wg = Get-ChildItem "$env:ProgramFiles\WindowsApps" -Recurse -Filter winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          "winget path: $($wg.Source ?? $wg.FullName)"
+      - name: Install Notepad++ with winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User') + ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          $version = (winget --version).Trim()
+          winget install --id Notepad++.Notepad++ -e --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $code = $LASTEXITCODE
+          $exe = Join-Path $env:ProgramFiles 'Notepad++\notepad++.exe'
+          $ok = Test-Path $exe
+          "WINGET-PROBE: winget $version auf ${{ matrix.os }} nutzbar, Notepad++ installiert $(if ($ok) {'ja'} else {'nein'}), Exit $code"
+          "Vorinstalliert auf dem Runner: 7-Zip $(Test-Path "$env:ProgramFiles\7-Zip"), Git $(Test-Path "$env:ProgramFiles\Git"), VLC $(Test-Path "$env:ProgramFiles\VideoLAN"), PuTTY $(Test-Path "$env:ProgramFiles\PuTTY"), WinMerge $(Test-Path "$env:ProgramFiles\WinMerge")"
+          if (-not $ok) { exit 1 }
+          exit 0
