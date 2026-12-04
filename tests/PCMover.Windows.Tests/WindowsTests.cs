@@ -51,6 +51,22 @@ public class ImporterRuleTests
     }
 }
 
+public sealed class GuessByNameTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PCMoverGuess++");
+
+    public GuessByNameTests() => Directory.CreateDirectory(_folder);
+
+    public void Dispose() => Directory.Delete(_folder);
+
+    [Fact]
+    public void MsiProgramWithoutLocationIsFoundByFullName()
+    {
+        Assert.Equal(_folder, ProgramScanner.GuessByName("PCMoverGuess++ (x64)"));
+        Assert.Null(ProgramScanner.GuessByName("PCMoverGuess++ Helper Tools"));
+    }
+}
+
 public class WindowsRootsTests
 {
     [Fact]

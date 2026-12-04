@@ -137,7 +137,7 @@ public static class ProgramScanner
     /// MSI packages often leave InstallLocation and DisplayIcon empty (Notepad++, PuTTY). Then a folder in Program Files
     /// named exactly like the whole program name ("Notepad++", "PuTTY") is taken; the first word alone is not enough.
     /// </summary>
-    private static string? GuessByName(string displayName)
+    internal static string? GuessByName(string displayName)
     {
         var keywords = ProgramKeywords.From(displayName);
         foreach (var root in new[] { KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86 })
