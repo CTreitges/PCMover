@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
 
@@ -7,7 +8,8 @@ namespace PCMover.UiDriver;
 /// <summary>
 /// Scenario of the CI job "ui": GUI start, list with traffic light, parallel export of 4 programs with response time
 /// measurement and the cancel of one, then import of the packages on the same VM (all installed → conflict dialog,
-/// "nur Einstellungen" with backup). Prints UI-CHECK and KONFLIKT-CHECK, saves screenshots.
+/// "nur Einstellungen" with backup), then closing the window during a second import. Prints UI-CHECK, KONFLIKT-CHECK
+/// and SCHLIESSEN-CHECK, saves screenshots.
 /// Call: pcmover-uidriver &lt;PCMover.exe&gt; &lt;screenshots&gt; &lt;exportordner&gt; &lt;abzubrechen&gt; &lt;programm&gt;...
 /// </summary>
 internal static partial class Program
@@ -28,8 +30,10 @@ internal static partial class Program
         try
         {
             var exportOk = Export(gui, exportDir, cancelTarget, programs);
-            var importOk = Import(gui, exportDir, programs.Where(p => p != cancelTarget).ToList());
-            ok = exportOk && importOk;
+            var imported = programs.Where(p => p != cancelTarget).ToList();
+            var importOk = Import(gui, exportDir, imported);
+            var closeOk = CloseDuringImport(gui, imported);
+            ok = exportOk && importOk && closeOk;
         }
         catch (Exception ex)
         {
@@ -188,6 +192,74 @@ internal static partial class Program
         return options == 3 && backups.Count > 0 && dialogs == expected.Count && settingsOnly == expected.Count;
     }
 
+    /// <summary>
+    /// Closing during an import (review t2-1): a second import of the same packages asks per program again. While the
+    /// first conflict dialog is open the window gets WM_CLOSE; the driver answers "Ja" and then "Überspringen" in the
+    /// open dialog. Expected: the window stays until the import has ended, no further conflict dialog opens for the
+    /// canceled programs, the process ends by itself and leaves a report file that names every program.
+    /// </summary>
+    private static bool CloseDuringImport(GuiHandle gui, List<string> expected)
+    {
+        var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCMover_Backups", "logs");
+        var started = DateTime.Now.AddSeconds(-2);
+        gui.Click("BtnImport");
+        GuiHandle.WaitUntil(() => gui.Dialog("ConflictDialog") is not null, 120, "Konfliktdialog im zweiten Import");
+        gui.Screenshot("07-schliessen-waehrend-dialog.png");
+
+        PostMessageW(gui.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
+        GuiHandle.WaitUntil(() => SafeMessageBox(gui)?.Contains("Abbrechen und schließen", StringComparison.Ordinal) == true, 30, "Frage beim Schließen");
+        Console.WriteLine($"Frage: {SafeMessageBox(gui)}");
+        if (!gui.PressMessageBoxButton("6"))
+        {
+            throw new InvalidOperationException("Knopf Ja in der Frage fehlt");
+        }
+        Thread.Sleep(1000);
+        var stayed = !gui.HasExited;
+        if (stayed)
+        {
+            gui.Screenshot("08-wartet-auf-abbruch.png");
+        }
+
+        var pending = gui.HasExited ? null : gui.Dialog("ConflictDialog");
+        pending?.FindFirstDescendant(cf => cf.ByAutomationId("BtnSkip"))?.AsButton().Invoke();
+        var later = 0;
+        var watch = Stopwatch.StartNew();
+        while (!gui.HasExited && watch.Elapsed < TimeSpan.FromMinutes(5))
+        {
+            var dialog = SafeDialog(gui);
+            if (dialog is not null)
+            {
+                later++;
+                dialog.FindFirstDescendant(cf => cf.ByAutomationId("BtnSkip"))?.AsButton().Invoke();
+            }
+            Thread.Sleep(300);
+        }
+        var exited = gui.HasExited;
+
+        var report = Directory.Exists(logs)
+            ? new DirectoryInfo(logs).GetFiles("import_report_*.txt").Where(f => f.LastWriteTime >= started).OrderBy(f => f.LastWriteTime).LastOrDefault()
+            : null;
+        var text = report is null ? "" : File.ReadAllText(report.FullName);
+        var named = expected.Count(name => text.Contains($"{name}: ", StringComparison.Ordinal));
+        Console.WriteLine(report is null ? "Bericht: keine Datei" : $"Bericht {report.FullName}:{Environment.NewLine}{text}");
+        Console.WriteLine($"SCHLIESSEN-CHECK: Fenster blieb offen {(stayed ? "ja" : "nein")}, weitere Konfliktdialoge {later}, " +
+            $"Prozess beendet {(exited ? "ja" : "nein")} nach {watch.Elapsed.TotalSeconds:F0} s, Bericht {(report is null ? "fehlt" : "da")}, " +
+            $"Programme im Bericht {named}/{expected.Count}");
+        return stayed && later == 0 && exited && named == expected.Count;
+    }
+
+    private static Window? SafeDialog(GuiHandle gui)
+    {
+        try
+        {
+            return gui.Dialog("ConflictDialog");
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     private static string? SafeMessageBox(GuiHandle gui)
     {
         try
@@ -202,6 +274,12 @@ internal static partial class Program
 
     // Same rule as PackageWriter.SafeFolderName.
     private static string SafeName(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim(' ', '.');
+
+    private const uint WmClose = 0x0010;
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     [GeneratedRegex(@"^\d+ Programme \(grün")]
     private static partial Regex StatusLoaded();

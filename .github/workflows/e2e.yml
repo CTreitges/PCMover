@@ -166,7 +166,7 @@ jobs:
           git fetch --depth 1 origin tag v2.0.0
           git worktree add --detach "${{ runner.temp }}/v2" v2.0.0
           tests/e2e/startup.ps1 -Gui "${{ runner.temp }}/gui/PCMover.exe" -OldDir "${{ runner.temp }}/v2"
-      - name: GUI export, cancel and import with conflict dialog (UI Automation)
+      - name: GUI export, cancel, import with conflict dialog, close during import (UI Automation)
         shell: pwsh
         run: tests/e2e/ui.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -Gui "${{ runner.temp }}/gui/PCMover.exe" -Driver "${{ runner.temp }}/uidriver/pcmover-uidriver.exe" -Screens "${{ runner.temp }}/screens"
       - uses: actions/upload-artifact@v4

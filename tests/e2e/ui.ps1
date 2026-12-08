@@ -1,5 +1,6 @@
 # GUI test (job ui): the UI driver exports 4 programs through the window, cancels one, imports the rest on the same
-# VM (all installed there -> conflict dialog). The driver prints UI-CHECK and KONFLIKT-CHECK.
+# VM (all installed there -> conflict dialog), then closes the window during a second import. The driver prints
+# UI-CHECK, KONFLIKT-CHECK and SCHLIESSEN-CHECK.
 param(
     [Parameter(Mandatory)] [string] $Cli,
     [Parameter(Mandatory)] [string] $Gui,
