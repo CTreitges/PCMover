@@ -14,18 +14,35 @@ public enum CloseDecision
 /// </summary>
 public sealed class CloseGate
 {
+    private bool _asking;
     private bool _confirmed;
     private bool _closeSent;
 
-    public CloseDecision OnClosing(bool busy) =>
-        !busy ? CloseDecision.Close : _confirmed ? CloseDecision.Wait : CloseDecision.Ask;
+    /// <summary>Close, ask (the caller shows the question), or wait: a question is open or "Ja" was given.</summary>
+    public CloseDecision OnClosing(bool busy)
+    {
+        if (!busy)
+        {
+            return CloseDecision.Close;
+        }
+        if (_asking || _confirmed)
+        {
+            return CloseDecision.Wait;
+        }
+        _asking = true;
+        return CloseDecision.Ask;
+    }
 
     /// <summary>The user answered "Ja": close now if nothing runs any more, otherwise wait for the runs.</summary>
     public CloseDecision Confirm(bool busy)
     {
+        _asking = false;
         _confirmed = true;
         return busy ? CloseDecision.Wait : CloseDecision.Close;
     }
+
+    /// <summary>The user answered "Nein": the window stays and the next close asks again.</summary>
+    public void Declined() => _asking = false;
 
     /// <summary>A run has ended: true exactly once, when the window should close now.</summary>
     public bool RunEnded(bool busy)

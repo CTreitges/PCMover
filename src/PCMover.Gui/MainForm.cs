@@ -53,6 +53,8 @@ internal sealed class MainForm : Form
             case CloseDecision.Close:
                 return;
             case CloseDecision.Wait:
+                // A run started after "Ja" (the other tab was free again) is canceled too.
+                CancelRuns();
                 e.Cancel = true;
                 return;
         }
@@ -62,12 +64,12 @@ internal sealed class MainForm : Form
             "PCMover", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer != DialogResult.Yes)
         {
+            _closeGate.Declined();
             e.Cancel = true;
             return;
         }
         // Cancel and keep the window until the runs have ended (logs and report written), see CloseGate.
-        _export.RunCancellation?.Cancel();
-        _import.RunCancellation?.Cancel();
+        CancelRuns();
         if (_closeGate.Confirm(Busy) == CloseDecision.Wait)
         {
             e.Cancel = true;
@@ -75,9 +77,15 @@ internal sealed class MainForm : Form
         }
     }
 
+    private void CancelRuns()
+    {
+        _export.RunCancellation?.Cancel();
+        _import.RunCancellation?.Cancel();
+    }
+
     private void OnRunEnded(object? sender, EventArgs e)
     {
-        if (_closeGate.RunEnded(Busy))
+        if (!IsDisposed && IsHandleCreated && _closeGate.RunEnded(Busy))
         {
             BeginInvoke(Close);
         }

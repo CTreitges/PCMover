@@ -43,6 +43,23 @@ public class CloseGateTests
         Assert.Equal(CloseDecision.Close, new CloseGate().Confirm(busy: false));
 
     [Fact]
+    public void SecondCloseWhileTheQuestionIsOpenAsksNoSecondTime()
+    {
+        var gate = new CloseGate();
+        Assert.Equal(CloseDecision.Ask, gate.OnClosing(busy: true));
+        Assert.Equal(CloseDecision.Wait, gate.OnClosing(busy: true));   // e.g. Task-Manager sends WM_CLOSE again
+    }
+
+    [Fact]
+    public void AfterNoTheNextCloseAsksAgain()
+    {
+        var gate = new CloseGate();
+        gate.OnClosing(busy: true);
+        gate.Declined();
+        Assert.Equal(CloseDecision.Ask, gate.OnClosing(busy: true));
+    }
+
+    [Fact]
     public void WithoutYesARunEndDoesNotClose()
     {
         var gate = new CloseGate();

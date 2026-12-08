@@ -202,9 +202,15 @@ internal sealed class ImportPanel : UserControl
 
         SetInputs(enabled: false);
         _report.Clear();
+        using var run = new CancellationTokenSource();
         var options = new ImportOptions
         {
-            ResolveConflict = SerialPrompt.Wrap<PackageManifest, ConflictChoice>(m => this.OnUiAsync(() => AskConflict(m)), () => RunCancellation?.Token ?? CancellationToken.None),
+            // A question whose turn comes after the cancel is not asked (also not one already sent to the UI thread).
+            ResolveConflict = SerialPrompt.Wrap<PackageManifest, ConflictChoice>(m => this.OnUiAsync(() =>
+            {
+                run.Token.ThrowIfCancellationRequested();
+                return AskConflict(m);
+            }), () => run.Token),
             UseWinget = _winget.Checked,
             FallbackToCopy = _fallback.Checked,
             AllowExternalCommands = _external.Checked,
@@ -216,7 +222,7 @@ internal sealed class ImportPanel : UserControl
         {
             var queue = new JobQueue<string>(JobQueue<int>.DefaultParallelism);
             var items = await Task.Run(() => selected.Select(r => new JobItem<string>(r.Manifest!.ProgramName, PackageFinder.Size(r.Found.Folder), r.Found.Folder)).ToList());
-            RunCancellation = new CancellationTokenSource();
+            RunCancellation = run;
             _queue.Start([.. items.Select(i => i.Name)], queue.Cancel, RunCancellation.Cancel);
             _status.Text = $"Import läuft: {items.Count} Programme. Sicherungen nach {_backupRoot}";
             var watch = Stopwatch.StartNew();
@@ -234,8 +240,7 @@ internal sealed class ImportPanel : UserControl
             _queue.Finish($"Import beendet in {ProgressText.Duration(watch.Elapsed)}: {done} von {results.Count} fertig");
             var report = Report(results, outcomes);
             _report.Text = report;
-            var reportFile = ReportFile.Write(Path.Combine(_backupRoot, "logs"), report, DateTime.Now);
-            _status.Text = $"Import beendet. Bericht rechts und in {reportFile}, Protokolle in {Path.Combine(_backupRoot, "logs")}";
+            _status.Text = $"Import beendet. Bericht rechts{SaveReport(report)}, Protokolle in {Path.Combine(_backupRoot, "logs")}";
         }
         catch (Exception ex)
         {
@@ -248,6 +253,19 @@ internal sealed class ImportPanel : UserControl
             RunCancellation = null;
             SetInputs(enabled: true);
             RunEnded?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The report also as a file, so it outlives the window; a failed write must not turn the import into an error.</summary>
+    private string SaveReport(string report)
+    {
+        try
+        {
+            return $" und in {ReportFile.Write(Path.Combine(_backupRoot, "logs"), report, DateTime.Now)}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $" (Bericht konnte nicht gespeichert werden: {ex.Message})";
         }
     }
 
