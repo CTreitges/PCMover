@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Exceptions;
 
 namespace PCMover.UiDriver;
 
@@ -193,17 +194,24 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Closing during an import (review t2-1): a second import of the same packages asks per program again. While the
-    /// first conflict dialog is open the window gets WM_CLOSE; the driver answers "Ja" and then "Überspringen" in the
-    /// open dialog. Expected: the window stays until the import has ended, no further conflict dialog opens for the
-    /// canceled programs, the process ends by itself and leaves a report file that names every program.
+    /// Closing during an import (review t2-1): a second import of the same packages asks per program again. The first
+    /// question is answered with "nur Einstellungen", so that program writes (backup, settings) while the second
+    /// question is open; then the window gets WM_CLOSE, the driver answers "Ja" and "Überspringen" in the open dialog.
+    /// Expected: the window stays until the import has ended, no further conflict dialog opens for the canceled
+    /// programs, the process ends by itself and leaves a new report file that names every program, at least one of them
+    /// as canceled.
     /// </summary>
     private static bool CloseDuringImport(GuiHandle gui, List<string> expected)
     {
         var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCMover_Backups", "logs");
-        var started = DateTime.Now.AddSeconds(-2);
+        var known = ReportFiles(logs);
         gui.Click("BtnImport");
-        GuiHandle.WaitUntil(() => gui.Dialog("ConflictDialog") is not null, 120, "Konfliktdialog im zweiten Import");
+        GuiHandle.WaitUntil(() => SafeDialog(gui) is not null, 120, "erster Konfliktdialog im zweiten Import");
+        var first = SafeDialog(gui)!;
+        var firstHandle = first.Properties.NativeWindowHandle.ValueOrDefault;
+        SafeInvoke(first, "BtnSettings");
+        GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.ValueOrDefault != firstHandle,
+            60, "zweiter Konfliktdialog, während das erste Programm schreibt");
         gui.Screenshot("07-schliessen-waehrend-dialog.png");
 
         PostMessageW(gui.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
@@ -220,43 +228,62 @@ internal static partial class Program
             gui.Screenshot("08-wartet-auf-abbruch.png");
         }
 
-        var pending = gui.HasExited ? null : gui.Dialog("ConflictDialog");
-        pending?.FindFirstDescendant(cf => cf.ByAutomationId("BtnSkip"))?.AsButton().Invoke();
+        // Answer the dialog that was open during the question, then wait until it is gone before counting new ones.
+        if (!gui.HasExited && SafeDialog(gui) is { } pending)
+        {
+            SafeInvoke(pending, "BtnSkip");
+            GuiHandle.WaitUntil(() => gui.HasExited || SafeDialog(gui) is null, 10, "offener Konfliktdialog geschlossen");
+        }
         var later = 0;
         var watch = Stopwatch.StartNew();
         while (!gui.HasExited && watch.Elapsed < TimeSpan.FromMinutes(5))
         {
-            var dialog = SafeDialog(gui);
-            if (dialog is not null)
+            if (SafeDialog(gui) is { } dialog)
             {
                 later++;
-                dialog.FindFirstDescendant(cf => cf.ByAutomationId("BtnSkip"))?.AsButton().Invoke();
+                SafeInvoke(dialog, "BtnSkip");
+                Thread.Sleep(1000);
             }
             Thread.Sleep(300);
         }
         var exited = gui.HasExited;
 
-        var report = Directory.Exists(logs)
-            ? new DirectoryInfo(logs).GetFiles("import_report_*.txt").Where(f => f.LastWriteTime >= started).OrderBy(f => f.LastWriteTime).LastOrDefault()
-            : null;
-        var text = report is null ? "" : File.ReadAllText(report.FullName);
+        var report = ReportFiles(logs).Except(known).OrderBy(File.GetLastWriteTime).LastOrDefault();
+        var text = report is null ? "" : File.ReadAllText(report);
         var named = expected.Count(name => text.Contains($"{name}: ", StringComparison.Ordinal));
-        Console.WriteLine(report is null ? "Bericht: keine Datei" : $"Bericht {report.FullName}:{Environment.NewLine}{text}");
+        var canceled = expected.Count(name => text.Contains($"{name}: abgebrochen", StringComparison.Ordinal));
+        Console.WriteLine(report is null ? "Bericht: keine neue Datei" : $"Bericht {report}:{Environment.NewLine}{text}");
         Console.WriteLine($"SCHLIESSEN-CHECK: Fenster blieb offen {(stayed ? "ja" : "nein")}, weitere Konfliktdialoge {later}, " +
-            $"Prozess beendet {(exited ? "ja" : "nein")} nach {watch.Elapsed.TotalSeconds:F0} s, Bericht {(report is null ? "fehlt" : "da")}, " +
-            $"Programme im Bericht {named}/{expected.Count}");
-        return stayed && later == 0 && exited && named == expected.Count;
+            $"Prozess beendet {(exited ? "ja" : "nein")} nach {watch.Elapsed.TotalSeconds:F0} s, Bericht {(report is null ? "fehlt" : "neu")}, " +
+            $"Programme im Bericht {named}/{expected.Count}, abgebrochen {canceled}");
+        return stayed && later == 0 && exited && named == expected.Count && canceled >= 1;
     }
 
+    private static List<string> ReportFiles(string logs) =>
+        Directory.Exists(logs) ? [.. Directory.GetFiles(logs, "import_report_*.txt")] : [];
+
+    /// <summary>The conflict dialog, or null if none is open or the window is going away (UIA throws then).</summary>
     private static Window? SafeDialog(GuiHandle gui)
     {
         try
         {
-            return gui.Dialog("ConflictDialog");
+            return gui.HasExited ? null : gui.Dialog("ConflictDialog");
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException or InvalidOperationException)
+        catch (Exception ex) when (ex is COMException or TimeoutException or InvalidOperationException or FlaUIException)
         {
             return null;
+        }
+    }
+
+    private static void SafeInvoke(Window dialog, string buttonId)
+    {
+        try
+        {
+            dialog.FindFirstDescendant(cf => cf.ByAutomationId(buttonId))?.AsButton().Invoke();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or FlaUIException)
+        {
+            // The dialog closed in the meantime.
         }
     }
 
