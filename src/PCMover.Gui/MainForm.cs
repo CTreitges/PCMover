@@ -1,3 +1,4 @@
+using PCMover.Core.Presentation;
 using PCMover.Windows;
 
 namespace PCMover.Gui;
@@ -9,6 +10,7 @@ internal sealed class MainForm : Form
     private readonly ExportPanel _export = new();
     private readonly ImportPanel _import = new();
     private readonly string? _importFolder;
+    private readonly CloseGate _closeGate = new();
 
     public MainForm(string? importFolder)
     {
@@ -38,25 +40,46 @@ internal sealed class MainForm : Form
             await _export.LoadAsync();
         };
         FormClosing += OnClosing;
+        _export.RunEnded += OnRunEnded;
+        _import.RunEnded += OnRunEnded;
     }
+
+    private bool Busy => _export.Busy || _import.Busy;
 
     private void OnClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_export.Busy && !_import.Busy)
+        switch (_closeGate.OnClosing(Busy))
         {
-            return;
+            case CloseDecision.Close:
+                return;
+            case CloseDecision.Wait:
+                e.Cancel = true;
+                return;
         }
         var answer = MessageBox.Show(this,
-            "Es läuft noch ein Export oder Import. Abbrechen und schließen?\nAbgebrochene Pakete bleiben als unvollständig markiert und werden nie importiert.",
+            "Es läuft noch ein Export oder Import. Abbrechen und schließen?\nPCMover schließt, sobald alle Programme sauber abgebrochen sind. " +
+            "Abgebrochene Pakete bleiben als unvollständig markiert und werden nie importiert.",
             "PCMover", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (answer == DialogResult.Yes)
-        {
-            _export.RunCancellation?.Cancel();
-            _import.RunCancellation?.Cancel();
-        }
-        else
+        if (answer != DialogResult.Yes)
         {
             e.Cancel = true;
+            return;
+        }
+        // Cancel and keep the window until the runs have ended (logs and report written), see CloseGate.
+        _export.RunCancellation?.Cancel();
+        _import.RunCancellation?.Cancel();
+        if (_closeGate.Confirm(Busy) == CloseDecision.Wait)
+        {
+            e.Cancel = true;
+            Text += " – wird abgebrochen …";
+        }
+    }
+
+    private void OnRunEnded(object? sender, EventArgs e)
+    {
+        if (_closeGate.RunEnded(Busy))
+        {
+            BeginInvoke(Close);
         }
     }
 }

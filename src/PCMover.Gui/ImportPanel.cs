@@ -110,6 +110,9 @@ internal sealed class ImportPanel : UserControl
 
     public CancellationTokenSource? RunCancellation { get; private set; }
 
+    /// <summary>After every run, when Busy is false again (the main window closes then if the user asked to).</summary>
+    public event EventHandler? RunEnded;
+
     /// <summary>Opens a folder from the command line (restart as admin keeps the chosen folder).</summary>
     public async Task OpenAsync(string folder)
     {
@@ -201,7 +204,7 @@ internal sealed class ImportPanel : UserControl
         _report.Clear();
         var options = new ImportOptions
         {
-            ResolveConflict = SerialPrompt.Wrap<PackageManifest, ConflictChoice>(m => this.OnUiAsync(() => AskConflict(m))),
+            ResolveConflict = SerialPrompt.Wrap<PackageManifest, ConflictChoice>(m => this.OnUiAsync(() => AskConflict(m)), () => RunCancellation?.Token ?? CancellationToken.None),
             UseWinget = _winget.Checked,
             FallbackToCopy = _fallback.Checked,
             AllowExternalCommands = _external.Checked,
@@ -229,8 +232,10 @@ internal sealed class ImportPanel : UserControl
 
             var done = results.Count(r => r.State == JobState.Completed);
             _queue.Finish($"Import beendet in {ProgressText.Duration(watch.Elapsed)}: {done} von {results.Count} fertig");
-            _report.Text = Report(results, outcomes);
-            _status.Text = $"Import beendet. Bericht rechts, Protokolle in {Path.Combine(_backupRoot, "logs")}";
+            var report = Report(results, outcomes);
+            _report.Text = report;
+            var reportFile = ReportFile.Write(Path.Combine(_backupRoot, "logs"), report, DateTime.Now);
+            _status.Text = $"Import beendet. Bericht rechts und in {reportFile}, Protokolle in {Path.Combine(_backupRoot, "logs")}";
         }
         catch (Exception ex)
         {
@@ -242,6 +247,7 @@ internal sealed class ImportPanel : UserControl
             RunCancellation?.Dispose();
             RunCancellation = null;
             SetInputs(enabled: true);
+            RunEnded?.Invoke(this, EventArgs.Empty);
         }
     }
 
