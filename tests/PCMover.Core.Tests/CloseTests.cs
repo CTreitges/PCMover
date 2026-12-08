@@ -47,7 +47,9 @@ public class CloseGateTests
     {
         var gate = new CloseGate();
         Assert.Equal(CloseDecision.Ask, gate.OnClosing(busy: true));
-        Assert.Equal(CloseDecision.Wait, gate.OnClosing(busy: true));   // e.g. Task-Manager sends WM_CLOSE again
+        // e.g. Task-Manager sends WM_CLOSE again: not Wait, because Wait cancels the runs and nobody said "Ja" yet.
+        Assert.Equal(CloseDecision.Ignore, gate.OnClosing(busy: true));
+        Assert.False(gate.RunEnded(busy: false));
     }
 
     [Fact]

@@ -206,14 +206,16 @@ internal static partial class Program
         var logs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCMover_Backups", "logs");
         var known = ReportFiles(logs);
         gui.Click("BtnImport");
-        GuiHandle.WaitUntil(() => SafeDialog(gui) is not null, 120, "erster Konfliktdialog im zweiten Import");
-        var first = SafeDialog(gui)!;
-        var firstHandle = first.Properties.NativeWindowHandle.ValueOrDefault;
+        Window? first = null;
+        GuiHandle.WaitUntil(() => (first = SafeDialog(gui)) is not null, 120, "erster Konfliktdialog im zweiten Import");
+        var firstHandle = first!.Properties.NativeWindowHandle.ValueOrDefault;
         SafeInvoke(first, "BtnSettings");
         GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.ValueOrDefault != firstHandle,
             60, "zweiter Konfliktdialog, während das erste Programm schreibt");
         gui.Screenshot("07-schliessen-waehrend-dialog.png");
 
+        // Shows in the log whether program 1 was still writing when the window got WM_CLOSE.
+        Console.WriteLine($"Stand beim Schließen: {string.Join(" | ", Enumerable.Range(0, expected.Count).Select(i => SafeName(gui, $"JobStatus{i}")))}");
         PostMessageW(gui.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
         GuiHandle.WaitUntil(() => SafeMessageBox(gui)?.Contains("Abbrechen und schließen", StringComparison.Ordinal) == true, 30, "Frage beim Schließen");
         Console.WriteLine($"Frage: {SafeMessageBox(gui)}");
@@ -257,6 +259,18 @@ internal static partial class Program
             $"Prozess beendet {(exited ? "ja" : "nein")} nach {watch.Elapsed.TotalSeconds:F0} s, Bericht {(report is null ? "fehlt" : "neu")}, " +
             $"Programme im Bericht {named}/{expected.Count}, abgebrochen {canceled}");
         return stayed && later == 0 && exited && named == expected.Count && canceled >= 1;
+    }
+
+    private static string SafeName(GuiHandle gui, string automationId)
+    {
+        try
+        {
+            return gui.TryFind(automationId)?.Name ?? "-";
+        }
+        catch (Exception ex) when (ex is COMException or FlaUIException)
+        {
+            return "?";
+        }
     }
 
     private static List<string> ReportFiles(string logs) =>

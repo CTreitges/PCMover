@@ -57,6 +57,9 @@ internal sealed class MainForm : Form
                 CancelRuns();
                 e.Cancel = true;
                 return;
+            case CloseDecision.Ignore:
+                e.Cancel = true;
+                return;
         }
         var answer = MessageBox.Show(this,
             "Es läuft noch ein Export oder Import. Abbrechen und schließen?\nPCMover schließt, sobald alle Programme sauber abgebrochen sind. " +

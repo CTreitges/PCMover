@@ -5,6 +5,7 @@ public enum CloseDecision
     Close,
     Ask,
     Wait,
+    Ignore,
 }
 
 /// <summary>
@@ -18,16 +19,23 @@ public sealed class CloseGate
     private bool _confirmed;
     private bool _closeSent;
 
-    /// <summary>Close, ask (the caller shows the question), or wait: a question is open or "Ja" was given.</summary>
+    /// <summary>
+    /// Close; ask (the caller shows the question); wait ("Ja" was given, the caller cancels runs started meanwhile);
+    /// or ignore (the question is still open: keep the window, cancel nothing).
+    /// </summary>
     public CloseDecision OnClosing(bool busy)
     {
         if (!busy)
         {
             return CloseDecision.Close;
         }
-        if (_asking || _confirmed)
+        if (_confirmed)
         {
             return CloseDecision.Wait;
+        }
+        if (_asking)
+        {
+            return CloseDecision.Ignore;
         }
         _asking = true;
         return CloseDecision.Ask;
