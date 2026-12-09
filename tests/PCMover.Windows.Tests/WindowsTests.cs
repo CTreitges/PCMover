@@ -210,11 +210,15 @@ public abstract class PathImportTestsBase : IDisposable
         _savedKind = _savedValue is null ? RegistryValueKind.ExpandString : _environment.GetValueKind("Path");
     }
 
-    [Fact]
-    public void KeepsUnexpandedEntriesAndValueKind()
+    // REG_SZ occurs for real: an MSI installer without a %-entry writes it (tests/e2e/import.ps1). Then the text is
+    // meant literally and must stay REG_SZ.
+    [Theory]
+    [InlineData(RegistryValueKind.ExpandString)]
+    [InlineData(RegistryValueKind.String)]
+    public void KeepsUnexpandedEntriesAndValueKind(RegistryValueKind kind)
     {
         var before = ((_savedValue as string ?? "").TrimEnd(';') + ";" + ForeignEntry).TrimStart(';');
-        _environment.SetValue("Path", before, RegistryValueKind.ExpandString);
+        _environment.SetValue("Path", before, kind);
         var install = Path.Combine(_work, "App");
         var backup = Path.Combine(_work, "backup");
         var manifest = new PackageManifest
@@ -227,27 +231,33 @@ public abstract class PathImportTestsBase : IDisposable
         WindowsImporter.AddPathEntries(manifest, install, backup, _isAdmin, log, []);
 
         var after = (string)_environment.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames)!;
-        Assert.Equal(RegistryValueKind.ExpandString, _environment.GetValueKind("Path"));
+        Assert.Equal(kind, _environment.GetValueKind("Path"));
         Assert.Equal(before + ";" + Path.Combine(install, "bin"), after);
         Assert.Equal(before, File.ReadAllText(Path.Combine(backup, $"PATH_{_scope}_vorher.txt")));
     }
 
     public void Dispose()
     {
-        if (_savedValue is null)
+        try
         {
-            _environment.DeleteValue("Path", throwOnMissingValue: false);
+            if (_savedValue is null)
+            {
+                _environment.DeleteValue("Path", throwOnMissingValue: false);
+            }
+            else
+            {
+                _environment.SetValue("Path", _savedValue, _savedKind);
+            }
         }
-        else
+        finally
         {
-            _environment.SetValue("Path", _savedValue, _savedKind);
+            _environment.Dispose();
+            if (Directory.Exists(_work))
+            {
+                Directory.Delete(_work, recursive: true);
+            }
+            GC.SuppressFinalize(this);
         }
-        _environment.Dispose();
-        if (Directory.Exists(_work))
-        {
-            Directory.Delete(_work, recursive: true);
-        }
-        GC.SuppressFinalize(this);
     }
 }
 
