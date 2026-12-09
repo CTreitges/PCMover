@@ -65,6 +65,13 @@ gesperrt und im Bericht genannt. In den Autostart-Ordner dürfen nur Verknüpfun
 mit einer anderen Datei dort wird abgelehnt, „Nur Einstellungen“ schreibt dort nichts. v2-Pakete werden mit dem Hinweis
 „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“ abgelehnt, unvollständige Pakete ebenso.
 
+**Grenze der Prüfung:** Die Hashes stehen im Paket selbst (`manifest.json`). Die Prüfung erkennt beschädigte und
+versehentlich geänderte Dateien. Sie erkennt nicht, wenn jemand Dateien und Manifest gemeinsam ändert. Ein Paket ist
+deshalb so vertrauenswürdig wie der Ort, an dem es liegt: Importiere nur Pakete, die du selbst exportiert hast, und
+bewahre sie dort auf, wo sonst niemand schreiben kann (kein gemeinsamer Netz- oder Cloud-Ordner, kein Ordner direkt
+unter `C:\`). Ein Import legt Programmdateien, Verknüpfungen, Dienste und Aufgaben an; Dienste laufen mit
+Systemrechten.
+
 ## Kommandozeile
 
 Für Skripte und die Tests gibt es `pcmover-cli.exe` (nicht im Release, Bau siehe unten):
