@@ -186,20 +186,26 @@ public sealed class RegistryIoTests : IDisposable
 }
 
 /// <summary>
-/// Import extends the real user PATH (HKCU\Environment) of the CI runner and restores it afterwards. The target's PATH
-/// must stay byte-identical in front of the new entry: %VAR% entries unexpanded, value kind REG_EXPAND_SZ kept, and the
-/// backup holds the raw text (review t3-1).
+/// Import extends the real PATH of the CI runner and restores it afterwards. The target's PATH must stay byte-identical
+/// in front of the new entry: %VAR% entries unexpanded, value kind REG_EXPAND_SZ kept, and the backup holds the raw text
+/// (review t3-1). Checked right after PCMover's own write: in the E2E run an MSI installer writes the system PATH later
+/// again and would hide a wrong value kind (review t3-3).
 /// </summary>
-public sealed class PathImportTests : IDisposable
+public abstract class PathImportTestsBase : IDisposable
 {
     private const string ForeignEntry = @"%SystemRoot%\PCMoverTestTools";
-    private readonly RegistryKey _environment = Registry.CurrentUser.OpenSubKey("Environment", writable: true)!;
+    private readonly string _scope;
+    private readonly bool _isAdmin;
+    private readonly RegistryKey _environment;
     private readonly object? _savedValue;
     private readonly RegistryValueKind _savedKind;
     private readonly string _work = Path.Combine(Path.GetTempPath(), "pcmover-path-" + Guid.NewGuid().ToString("N"));
 
-    public PathImportTests()
+    protected PathImportTestsBase(string scope, RegistryKey environment, bool isAdmin)
     {
+        _scope = scope;
+        _isAdmin = isAdmin;
+        _environment = environment;
         _savedValue = _environment.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
         _savedKind = _savedValue is null ? RegistryValueKind.ExpandString : _environment.GetValueKind("Path");
     }
@@ -214,16 +220,16 @@ public sealed class PathImportTests : IDisposable
         var manifest = new PackageManifest
         {
             ProgramName = "PathTest",
-            PathEntries = [new PathEntry { Scope = "User", RelativeToInstall = "bin" }],
+            PathEntries = [new PathEntry { Scope = _scope, RelativeToInstall = "bin" }],
         };
         using var log = new OperationLog(null);
 
-        WindowsImporter.AddPathEntries(manifest, install, backup, isAdmin: false, log, []);
+        WindowsImporter.AddPathEntries(manifest, install, backup, _isAdmin, log, []);
 
         var after = (string)_environment.GetValue("Path", null, RegistryValueOptions.DoNotExpandEnvironmentNames)!;
         Assert.Equal(RegistryValueKind.ExpandString, _environment.GetValueKind("Path"));
         Assert.Equal(before + ";" + Path.Combine(install, "bin"), after);
-        Assert.Equal(before, File.ReadAllText(Path.Combine(backup, "PATH_User_vorher.txt")));
+        Assert.Equal(before, File.ReadAllText(Path.Combine(backup, $"PATH_{_scope}_vorher.txt")));
     }
 
     public void Dispose()
@@ -241,5 +247,17 @@ public sealed class PathImportTests : IDisposable
         {
             Directory.Delete(_work, recursive: true);
         }
+        GC.SuppressFinalize(this);
     }
 }
+
+/// <summary>User PATH (HKCU\Environment).</summary>
+public sealed class PathImportTests()
+    : PathImportTestsBase("User", Registry.CurrentUser.OpenSubKey("Environment", writable: true)!, isAdmin: false);
+
+/// <summary>System PATH (HKLM): the CI runner is admin, as PCMover needs it for this scope.</summary>
+public sealed class MachinePathImportTests()
+    : PathImportTestsBase(
+        "Machine",
+        Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", writable: true)!,
+        isAdmin: true);
