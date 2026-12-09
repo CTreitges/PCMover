@@ -23,7 +23,8 @@ public enum ConflictChoice
 
 /// <summary>
 /// Restores package files to the target PC. Never deletes anything; a file that would be overwritten is copied
-/// to the backup folder first (threat T5). Files the package does not name stay untouched.
+/// to the backup folder first (threat T5). Files the package does not name stay untouched. Files in a place the
+/// rules lock (<see cref="PackageRules.BlockedPlace"/>) are left out and logged as blocked.
 /// </summary>
 public static class FileRestorer
 {
@@ -52,6 +53,13 @@ public static class FileRestorer
         foreach (var file in manifest.Files)
         {
             token.ThrowIfCancellationRequested();
+            // The rule is enforced here, at the write, whatever the caller checked before (threat T3).
+            if (PackageRules.BlockedPlace(file) is { } blockedReason)
+            {
+                log.Write(LogEvent.Blocked, $"{file.Root}\\{file.TargetPath}", blockedReason);
+                context.Done(file.Size);
+                continue;
+            }
             // After a winget install the installer has laid down program files and shortcuts itself.
             var wingetDidIt = installedByWinget && file.Kind is FileKind.Program or FileKind.Shortcut;
             if (!Includes(choice, file.Kind) || wingetDidIt)

@@ -21,6 +21,15 @@ public static class PackageRules
     /// <summary>Roots where files may only lie inside the program's install folder.</summary>
     private static readonly HashSet<KnownRoot> InstallOnlyRoots = [KnownRoot.SystemDrive];
 
+    /// <summary>Roots the export takes settings from; "settings only" writes nowhere else.</summary>
+    private static readonly HashSet<KnownRoot> SettingsRoots = [KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData];
+
+    /// <summary>Roots the export takes links (.lnk) from; they take nothing else.</summary>
+    private static readonly HashSet<KnownRoot> LinkRoots = [KnownRoot.StartMenu, KnownRoot.CommonStartMenu, KnownRoot.Desktop, KnownRoot.CommonDesktop];
+
+    /// <summary>The user's Start Menu as seen from RoamingAppData: a second way to the folder of the root StartMenu.</summary>
+    private const string StartMenuBelowRoamingAppData = @"Microsoft\Windows\Start Menu";
+
     public static string? CheckInstallFolder(PackageManifest manifest)
     {
         if (manifest.InstallRoot is null)
@@ -44,6 +53,36 @@ public static class PackageRules
         if (manifest.InstallRoot == KnownRoot.SystemDrive && ProtectedSystemDriveFolders.Contains(relative.Split('\\')[0]))
         {
             return $"Installationsordner „{relative}“ liegt in einem geschützten Systemordner";
+        }
+        // Neither inside the Start Menu nor around it: program files count as "inside the install folder".
+        if (manifest.InstallRoot == KnownRoot.RoamingAppData
+            && (WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null || WinPath.RelativeIfBelow(relative, StartMenuBelowRoamingAppData) is not null))
+        {
+            return $"Installationsordner „{relative}“ liegt im Startmenü oder umschließt es";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Why the import leaves a file out and names it in its report, like a locked registry key (threat T3); null if
+    /// the place is fine. The rules keep files where the export finds their kind, so that nothing but a link reaches
+    /// the Start Menu and its autostart folder (the counterpart to the lock on Run keys) and "settings only", which
+    /// writes settings files, writes into the AppData folders only. They hold above the folder names inside the
+    /// Start Menu, so a localized second name of Programs or Startup changes nothing.
+    /// </summary>
+    public static string? BlockedPlace(PackageFile file)
+    {
+        if (file.Kind == FileKind.Settings && !SettingsRoots.Contains(file.Root))
+        {
+            return "Einstellungsdatei außerhalb der AppData-Ordner";
+        }
+        if (file.Root == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, file.TargetPath) is not null)
+        {
+            return "Startmenü und Autostart nur über die Wurzel StartMenu";
+        }
+        if (LinkRoots.Contains(file.Root) && !(file.Kind == FileKind.Shortcut && file.TargetPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "in Startmenü, Autostart und Desktop nur Verknüpfungen (.lnk)";
         }
         return null;
     }
@@ -72,7 +111,8 @@ public static class PackageRules
         {
             return result;
         }
-        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot))
+        // A file the import leaves out is neither checked nor written, so it is no program file of the package.
+        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(f) is null))
         {
             var relative = WinPath.RelativeIfBelow(manifest.InstallRelativePath, file.TargetPath);
             if (relative is { Length: > 0 })

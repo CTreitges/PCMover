@@ -15,13 +15,15 @@ public static class PackageVerifier
     /// <param name="RegistryDumps">The checked registry dumps; the import writes these, it does not read the files again.</param>
     /// <param name="ProgramRegistryRoots">Manifest roots that belong to this program; keys outside them are blocked.</param>
     /// <param name="TaskXml">Checked task XML per task label, as read once from the package.</param>
+    /// <param name="BlockedFiles">Files the import leaves out because of their place (<see cref="PackageRules.BlockedPlace"/>), each with its reason.</param>
     public sealed record Report(
         IReadOnlyList<string> Errors,
         IReadOnlyList<string> BlockedRegistryKeys,
         IReadOnlyList<string> ExternalCommands,
         IReadOnlyList<RegistryDump> RegistryDumps,
         IReadOnlyList<string> ProgramRegistryRoots,
-        IReadOnlyDictionary<string, string> TaskXml)
+        IReadOnlyDictionary<string, string> TaskXml,
+        IReadOnlyList<string> BlockedFiles)
     {
         public bool Ok => Errors.Count == 0;
 
@@ -35,6 +37,7 @@ public static class PackageVerifier
         var errors = new List<string>();
         var blocked = new List<string>();
         var external = new List<string>();
+        var blockedFiles = new List<string>();
 
         if (manifest.WingetId is not null && !CommandGuard.IsValidWingetId(manifest.WingetId))
         {
@@ -56,6 +59,14 @@ public static class PackageVerifier
             if (PackageRules.CheckFilePlace(manifest, file) is { } placeError)
             {
                 errors.Add(placeError);
+                continue;
+            }
+            if (PackageRules.BlockedPlace(file) is { } blockedReason)
+            {
+                // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
+                // After CheckFilePlace, so a target outside the install folder still rejects the package.
+                blockedFiles.Add($"{file.Root}\\{file.TargetPath} ({blockedReason})");
+                onBytes?.Invoke(file.Size);
                 continue;
             }
             string source;
@@ -164,7 +175,7 @@ public static class PackageVerifier
                 errors.Add($"PATH-Eintrag „{entry.RelativeToInstall}“: {reason}");
             }
         }
-        return new Report(errors, blocked, external, dumps, programRoots, taskXml);
+        return new Report(errors, blocked, external, dumps, programRoots, taskXml, blockedFiles);
     }
 
     /// <summary>Reads a registry or task file once and returns its text only if its hash matches the manifest.</summary>
