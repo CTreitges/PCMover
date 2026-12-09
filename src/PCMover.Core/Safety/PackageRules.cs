@@ -54,9 +54,11 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt in einem geschützten Systemordner";
         }
-        if (manifest.InstallRoot == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null)
+        // Neither inside the Start Menu nor around it: program files count as "inside the install folder".
+        if (manifest.InstallRoot == KnownRoot.RoamingAppData
+            && (WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null || WinPath.RelativeIfBelow(relative, StartMenuBelowRoamingAppData) is not null))
         {
-            return $"Installationsordner „{relative}“ liegt im Startmenü";
+            return $"Installationsordner „{relative}“ liegt im Startmenü oder umschließt es";
         }
         return null;
     }
@@ -109,7 +111,8 @@ public static class PackageRules
         {
             return result;
         }
-        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot))
+        // A file the import leaves out is neither checked nor written, so it is no program file of the package.
+        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(f) is null))
         {
             var relative = WinPath.RelativeIfBelow(manifest.InstallRelativePath, file.TargetPath);
             if (relative is { Length: > 0 })

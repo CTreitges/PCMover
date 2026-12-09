@@ -61,10 +61,11 @@ Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch
 
 Beim Import prüft PCMover jedes Paket: Hash jeder Datei, keine Pfade außerhalb der bekannten Ordner (kein `..`),
 Registry nur unterhalb des Programms. Schlüssel wie `…\Run`, `Winlogon` oder Image File Execution Options werden
-gesperrt und im Bericht genannt. In Startmenü, Autostart-Ordner und Desktop legt der Import nur Verknüpfungen (`.lnk`)
-ab, Einstellungsdateien nur in den AppData-Ordnern; jede andere Datei dort wird ausgelassen und im Bericht als gesperrt
-genannt. „Nur Einstellungen“ schreibt damit nichts in den Autostart-Ordner. v2-Pakete werden mit dem Hinweis „mit
-PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“ abgelehnt, unvollständige Pakete ebenso.
+gesperrt und im Bericht genannt. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht ins
+Startmenü; über Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`). Eine andere Datei mit einem
+solchen Ziel wird ausgelassen und im Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den
+Autostart-Ordner. v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“
+abgelehnt, unvollständige Pakete ebenso.
 
 **Grenze der Prüfung:** Die Hashes stehen im Paket selbst (`manifest.json`). Die Prüfung erkennt beschädigte und
 versehentlich geänderte Dateien. Sie erkennt nicht, wenn jemand Dateien und Manifest gemeinsam ändert. Ein Paket ist

@@ -157,9 +157,41 @@ public sealed class AutostartTests : IDisposable
     }
 
     [Theory]
+    [InlineData(KnownRoot.SystemDrive, @"Windows\System32\evil.dll", FileKind.Settings)]
+    [InlineData(KnownRoot.StartMenu, @"Programs\Startup\app.exe", FileKind.Program)]
+    [InlineData(KnownRoot.Desktop, "app.exe", FileKind.Program)]
+    public async Task TargetOutsideTheInstallFolderStillRejectsThePackage(KnownRoot root, string targetPath, FileKind kind)
+    {
+        // Leaving a file out is for places an export may have swept up. A system-drive or program file outside the
+        // install folder shows a changed package: nothing of it is imported, as before.
+        var (package, manifest, extra) = await ExportWithExtraFile();
+        extra.Root = root;
+        extra.TargetPath = targetPath;
+        extra.Kind = kind;
+
+        var import = await CheckAndImport(package, manifest, ConflictChoice.Install);
+
+        Assert.Contains(import.Report.Errors, e => e.Contains("außerhalb des Installationsordners", StringComparison.Ordinal));
+        Assert.False(import.Wrote(KnownRoot.RoamingAppData, @"TestApp\config.xml"));
+    }
+
+    [Fact]
+    public void FileTheImportLeavesOutIsNoProgramFileOfThePackage()
+    {
+        // Services and tasks may only run program files of the package; a file that is never checked or written is none.
+        var manifest = new PackageManifest { ProgramName = "Test App", InstallRoot = KnownRoot.RoamingAppData, InstallRelativePath = @"Microsoft\Windows" };
+        manifest.Files.Add(new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start Menu\Programs\Startup\x.exe", Kind = FileKind.Program });
+        manifest.Files.Add(new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\app.exe", Kind = FileKind.Program });
+
+        Assert.Equal(["app.exe"], PackageRules.PackagedProgramFiles(manifest));
+    }
+
+    [Theory]
     [InlineData(@"Microsoft\Windows\Start Menu\Programs\Startup")]
     [InlineData(@"Microsoft\Windows\Start Menu")]
     [InlineData(@"microsoft/windows/start menu/Programme/App")]
+    [InlineData(@"Microsoft\Windows")]
+    [InlineData("Microsoft")]
     public async Task InstallFolderInTheStartMenuIsRejected(string installFolder)
     {
         // Program files count as "inside the install folder" wherever that folder is, and a PATH entry names it.

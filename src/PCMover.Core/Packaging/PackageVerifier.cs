@@ -56,16 +56,17 @@ public static class PackageVerifier
                 errors.Add($"Ziel „{file.TargetPath}“: {reason}");
                 continue;
             }
-            if (PackageRules.BlockedPlace(file) is { } blockedReason)
-            {
-                // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
-                blockedFiles.Add($"{file.Root}\\{file.TargetPath} ({blockedReason})");
-                onBytes?.Invoke(file.Size);
-                continue;
-            }
             if (PackageRules.CheckFilePlace(manifest, file) is { } placeError)
             {
                 errors.Add(placeError);
+                continue;
+            }
+            if (PackageRules.BlockedPlace(file) is { } blockedReason)
+            {
+                // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
+                // After CheckFilePlace, so a target outside the install folder still rejects the package.
+                blockedFiles.Add($"{file.Root}\\{file.TargetPath} ({blockedReason})");
+                onBytes?.Invoke(file.Size);
                 continue;
             }
             string source;
