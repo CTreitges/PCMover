@@ -98,6 +98,9 @@ Exit-Code 0 = alles in Ordnung, 1 = mindestens ein Programm fehlgeschlagen, 2 = 
   der Testrechner immer Admin ist.
 - Schließen während eines Exports oder Imports fragt nach und bricht dann ab, wartet aber nicht, bis der laufende
   Schritt sauber beendet ist. Darum während eines Imports das Fenster offen lassen.
+- PCMover hängt PATH-Einträge nur an und behält den Typ des Werts bei. Ein Installer, den winget danach startet, kann
+  den System-PATH aber selbst neu schreiben. Ein MSI-Installer hat dabei einen System-PATH ohne `%`-Eintrag auf `REG_SZ`
+  gesetzt. Das ist das Verhalten des Installers, nicht das von PCMover.
 - Allgemeine Benutzerdaten (Dokumente, Bilder) zieht PCMover nicht um, nur programmbezogene Ordner.
 - Nur Windows 10/11 x64. Die EXE ist nicht signiert.
 
