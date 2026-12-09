@@ -61,8 +61,9 @@ Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch
 
 Beim Import prüft PCMover jedes Paket: Hash jeder Datei, keine Pfade außerhalb der bekannten Ordner (kein `..`),
 Registry nur unterhalb des Programms. Schlüssel wie `…\Run`, `Winlogon` oder Image File Execution Options werden
-gesperrt und im Bericht genannt. v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu
-exportieren“ abgelehnt, unvollständige Pakete ebenso.
+gesperrt und im Bericht genannt. In den Autostart-Ordner dürfen nur Verknüpfungen (`.lnk`) aus dem Startmenü; ein Paket
+mit einer anderen Datei dort wird abgelehnt, „Nur Einstellungen“ schreibt dort nichts. v2-Pakete werden mit dem Hinweis
+„mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“ abgelehnt, unvollständige Pakete ebenso.
 
 ## Kommandozeile
 
