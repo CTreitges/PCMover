@@ -29,7 +29,7 @@ internal static class PathVariable
     {
         using (var key = Open(target, writable: true) ?? throw new InvalidOperationException($"Umgebungsschlüssel für {target} fehlt"))
         {
-            key.SetValue("Path", raw, target == EnvironmentVariableTarget.Machine ? RegistryValueKind.String : kind); // MUTATION (red run), reverted next
+            key.SetValue("Path", raw, kind);
         }
         // Like Environment.SetEnvironmentVariable: tell Explorer and other programs that the environment changed.
         // Context7: /websites/learn_microsoft_en-us_windows_win32 - SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG.
