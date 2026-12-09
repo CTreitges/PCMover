@@ -86,6 +86,22 @@ internal sealed class GuiHandle : IDisposable
             .FindFirstChild(cf => cf.ByAutomationId(automationId).And(cf.ByProcessId(_app.ProcessId)))?.AsWindow();
     }
 
+    public bool HasExited => _app.HasExited;
+
+    /// <summary>Presses a button of this process's message box by its Win32 id (6 = Yes, 7 = No, language-neutral).</summary>
+    public bool PressMessageBoxButton(string buttonId)
+    {
+        var box = Automation.GetDesktop().FindFirstChild(cf => cf.ByProcessId(_app.ProcessId).And(cf.ByClassName("#32770")))
+            ?? Window.FindFirstChild(cf => cf.ByClassName("#32770"));
+        var button = box?.FindFirstDescendant(cf => cf.ByAutomationId(buttonId));
+        if (button is null)
+        {
+            return false;
+        }
+        button.AsButton().Invoke();
+        return true;
+    }
+
     /// <summary>Any message box of this process (title "PCMover"), which would block the scenario.</summary>
     public string? MessageBoxText()
     {

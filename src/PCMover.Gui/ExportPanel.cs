@@ -108,6 +108,9 @@ internal sealed class ExportPanel : UserControl
 
     public CancellationTokenSource? RunCancellation { get; private set; }
 
+    /// <summary>After every run, when Busy is false again (the main window closes then if the user asked to).</summary>
+    public event EventHandler? RunEnded;
+
     public async Task LoadAsync()
     {
         _refresh.Enabled = false;
@@ -243,6 +246,7 @@ internal sealed class ExportPanel : UserControl
             RunCancellation?.Dispose();
             RunCancellation = null;
             SetInputs(enabled: true);
+            RunEnded?.Invoke(this, EventArgs.Empty);
         }
     }
 
