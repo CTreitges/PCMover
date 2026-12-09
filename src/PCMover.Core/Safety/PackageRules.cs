@@ -21,8 +21,14 @@ public static class PackageRules
     /// <summary>Roots where files may only lie inside the program's install folder.</summary>
     private static readonly HashSet<KnownRoot> InstallOnlyRoots = [KnownRoot.SystemDrive];
 
+    /// <summary>Roots the export takes settings from; "settings only" writes nowhere else.</summary>
+    private static readonly HashSet<KnownRoot> SettingsRoots = [KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData];
+
+    /// <summary>Roots the export takes links (.lnk) from; they take nothing else.</summary>
+    private static readonly HashSet<KnownRoot> LinkRoots = [KnownRoot.StartMenu, KnownRoot.CommonStartMenu, KnownRoot.Desktop, KnownRoot.CommonDesktop];
+
+    /// <summary>The user's Start Menu as seen from RoamingAppData: a second way to the folder of the root StartMenu.</summary>
     private const string StartMenuBelowRoamingAppData = @"Microsoft\Windows\Start Menu";
-    private const string AutostartBelowStartMenu = @"Programs\Startup";
 
     public static string? CheckInstallFolder(PackageManifest manifest)
     {
@@ -48,35 +54,40 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt in einem geschützten Systemordner";
         }
+        if (manifest.InstallRoot == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null)
+        {
+            return $"Installationsordner „{relative}“ liegt im Startmenü";
+        }
         return null;
     }
 
     /// <summary>
-    /// True if the target lies in an autostart folder, of the user or of all users: Windows runs what lies there at
-    /// every logon. The user's Start Menu is reachable through two roots, StartMenu and RoamingAppData.
+    /// Why the import leaves a file out and names it in its report, like a locked registry key (threat T3); null if
+    /// the place is fine. The rules keep files where the export finds their kind, so that nothing but a link reaches
+    /// the Start Menu and its autostart folder (the counterpart to the lock on Run keys) and "settings only", which
+    /// writes settings files, writes into the AppData folders only. They hold above the folder names inside the
+    /// Start Menu, so a localized second name of Programs or Startup changes nothing.
     /// </summary>
-    public static bool IsAutostartTarget(KnownRoot root, string targetPath)
+    public static string? BlockedPlace(PackageFile file)
     {
-        var belowStartMenu = root switch
+        if (file.Kind == FileKind.Settings && !SettingsRoots.Contains(file.Root))
         {
-            KnownRoot.StartMenu or KnownRoot.CommonStartMenu => targetPath,
-            KnownRoot.RoamingAppData => WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, targetPath),
-            _ => null,
-        };
-        return belowStartMenu is not null && WinPath.RelativeIfBelow(AutostartBelowStartMenu, belowStartMenu) is not null;
+            return "Einstellungsdatei außerhalb der AppData-Ordner";
+        }
+        if (file.Root == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, file.TargetPath) is not null)
+        {
+            return "Startmenü und Autostart nur über die Wurzel StartMenu";
+        }
+        if (LinkRoots.Contains(file.Root) && !(file.Kind == FileKind.Shortcut && file.TargetPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "in Startmenü, Autostart und Desktop nur Verknüpfungen (.lnk)";
+        }
+        return null;
     }
 
-    /// <summary>
-    /// Program files and every file on the system drive must lie inside the install folder. An autostart folder takes
-    /// nothing but Start Menu links (.lnk), the counterpart to the registry lock for Run keys (threat T3): a settings
-    /// file there would be written even with "settings only".
-    /// </summary>
+    /// <summary>Program files and every file on the system drive must lie inside the install folder.</summary>
     public static string? CheckFilePlace(PackageManifest manifest, PackageFile file)
     {
-        if (IsAutostartTarget(file.Root, file.TargetPath) && !IsStartMenuLink(file))
-        {
-            return $"Datei „{file.Root}\\{file.TargetPath}“ liegt im Autostart-Ordner; dort sind nur Verknüpfungen (.lnk) aus dem Startmenü erlaubt";
-        }
         var mustBeInside = file.Kind == FileKind.Program || InstallOnlyRoots.Contains(file.Root);
         if (!mustBeInside)
         {
@@ -89,12 +100,6 @@ public static class PackageRules
         }
         return null;
     }
-
-    /// <summary>A shortcut as the export takes it from the Start Menu (ShellItems.FindShortcuts); "settings only" never writes it.</summary>
-    private static bool IsStartMenuLink(PackageFile file) =>
-        file.Kind == FileKind.Shortcut
-        && file.Root is (KnownRoot.StartMenu or KnownRoot.CommonStartMenu)
-        && file.TargetPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Program files of the package, relative to the install folder (e.g. bin\app.exe).</summary>
     public static HashSet<string> PackagedProgramFiles(PackageManifest manifest)

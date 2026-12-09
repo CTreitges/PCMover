@@ -193,7 +193,7 @@ internal static class Program
                 var manifest = ManifestStore.Load(package.Folder);
                 var report = await PackageVerifier.VerifyAsync(package.Folder, manifest, null, CancellationToken.None);
                 Console.WriteLine(report.Ok
-                    ? $"OK {manifest.ProgramName}: {manifest.Files.Count} Dateien, Ampel {manifest.Rating}, gesperrte Schlüssel {report.BlockedRegistryKeys.Count}, fremde Befehle {report.ExternalCommands.Count}"
+                    ? $"OK {manifest.ProgramName}: {manifest.Files.Count} Dateien, Ampel {manifest.Rating}, gesperrte Schlüssel {report.BlockedRegistryKeys.Count}, gesperrte Dateien {report.BlockedFiles.Count}, fremde Befehle {report.ExternalCommands.Count}"
                     : $"ABGELEHNT {manifest.ProgramName}: {string.Join("; ", report.Errors)}");
                 failed += report.Ok ? 0 : 1;
             }

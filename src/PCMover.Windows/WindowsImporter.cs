@@ -82,6 +82,7 @@ public static class WindowsImporter
 
         var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(manifest.ProgramName)}_{DateTime.Now:yyyyMMdd_HHmmss}");
         var notes = new List<string>();
+        notes.AddRange(report.BlockedFiles.Select(f => $"gesperrt: {f}"));
 
         var dumps = report.RegistryDumps;
         var isAdmin = IsAdministrator();

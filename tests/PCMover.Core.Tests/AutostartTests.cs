@@ -30,12 +30,13 @@ public sealed class AutostartTests : IDisposable
 
     private string Dir(string name) => Directory.CreateDirectory(Path.Combine(_work.FullName, name)).FullName;
 
-    /// <summary>A package with one program file and one extra file, whose place the test then rewrites.</summary>
+    /// <summary>A package with a program file, a settings file and one extra file, whose place the test then rewrites.</summary>
     private async Task<(string Package, PackageManifest Manifest, PackageFile Extra)> ExportWithExtraFile()
     {
         var program = Dir("src-program");
         File.WriteAllText(Path.Combine(program, "app.exe"), "binary-v1");
         var settings = Dir("src-appdata");
+        File.WriteAllText(Path.Combine(settings, "config.xml"), "<settings/>");
         File.WriteAllText(Path.Combine(settings, "extra.dat"), "marker, no content");
         var plan = new ExportPlan
         {
@@ -65,26 +66,32 @@ public sealed class AutostartTests : IDisposable
         return (package, manifest, manifest.Files.Single(f => f.TargetPath.EndsWith("extra.dat", StringComparison.Ordinal)));
     }
 
-    /// <summary>Checks the package and, only if the check passes, imports it as the importer would. Returns the written path.</summary>
-    private async Task<(PackageVerifier.Report Report, string Written)> CheckAndImport(string package, PackageManifest manifest, PackageFile file, ConflictChoice choice)
+    private sealed record Import(PackageVerifier.Report Report, string TargetRoot, IReadOnlyList<string> Log)
+    {
+        public bool Wrote(KnownRoot root, string targetPath) =>
+            File.Exists(Path.Combine([TargetRoot, root.ToString(), .. targetPath.Split('\\', '/')]));
+    }
+
+    /// <summary>Checks the package and, only if the check passes, restores it as the importer would.</summary>
+    private async Task<Import> CheckAndImport(string package, PackageManifest manifest, ConflictChoice choice)
     {
         var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
-        var target = Dir("target");
+        var target = Dir($"target-{choice}");
+        using var log = new OperationLog(null);
         if (report.Ok)
         {
             var queue = new JobQueue<string>(1);
-            using var log = new OperationLog(null);
             await queue.RunAsync(
                 [new JobItem<string>("Test App", 1, package)],
                 async (p, ctx) => await FileRestorer.RestoreAsync(p, manifest,
-                    r => Directory.CreateDirectory(Path.Combine(target, r.ToString())).FullName, choice, Dir("backup"), ctx, log),
+                    r => Directory.CreateDirectory(Path.Combine(target, r.ToString())).FullName, choice, Dir($"backup-{choice}"), ctx, log),
                 null,
                 CancellationToken.None);
         }
-        return (report, Path.Combine([target, file.Root.ToString(), .. file.TargetPath.Split('\\', '/')]));
+        return new Import(report, target, log.Lines);
     }
 
-    public static TheoryData<KnownRoot, string, FileKind, ConflictChoice> ForbiddenTargets => new()
+    public static TheoryData<KnownRoot, string, FileKind, ConflictChoice> LockedPlaces => new()
     {
         // Root, target below the root, kind of the file, choice at import.
         // The three cases of the audit:
@@ -98,39 +105,72 @@ public sealed class AutostartTests : IDisposable
         { KnownRoot.RoamingAppData, "microsoft/windows/START MENU/programs/startup/App.lnk", FileKind.Shortcut, ConflictChoice.Install },
         { KnownRoot.StartMenu, @"Programs\Startup\App.url", FileKind.Shortcut, ConflictChoice.Install },
         { KnownRoot.CommonStartMenu, @"Programs\Startup\readme.txt", FileKind.Document, ConflictChoice.Replace },
+        // A German Windows has second names for Programs and Startup inside the Start Menu (junctions). The rules
+        // hold above these names, so they need not know them.
+        { KnownRoot.StartMenu, @"Programme\Autostart\start.cmd", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.RoamingAppData, @"Microsoft\Windows\Start Menu\Programme\Autostart\start.cmd", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.StartMenu, @"Programs\Autostart\start.cmd", FileKind.Shortcut, ConflictChoice.Install },
+        // "Settings only" writes settings files, so a settings file has no business outside the AppData folders.
+        { KnownRoot.Documents, @"WindowsPowerShell\Microsoft.PowerShell_profile.ps1", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.ProgramFiles, @"OtherApp\other.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.Desktop, "start.cmd", FileKind.Settings, ConflictChoice.SettingsOnly },
     };
 
     [Theory]
-    [MemberData(nameof(ForbiddenTargets))]
-    public async Task FileInAnAutostartFolderIsRejected(KnownRoot root, string targetPath, FileKind kind, ConflictChoice choice)
+    [MemberData(nameof(LockedPlaces))]
+    public async Task FileInALockedPlaceIsLeftOutAndReported(KnownRoot root, string targetPath, FileKind kind, ConflictChoice choice)
     {
         var (package, manifest, extra) = await ExportWithExtraFile();
         extra.Root = root;
         extra.TargetPath = targetPath;
         extra.Kind = kind;
 
-        var (report, written) = await CheckAndImport(package, manifest, extra, choice);
+        var import = await CheckAndImport(package, manifest, choice);
 
-        Assert.False(report.Ok, $"{root}\\{targetPath} ({kind}, {choice}) passes the check; written: {File.Exists(written)}");
-        Assert.Contains(report.Errors, e => e.Contains("Autostart", StringComparison.Ordinal) && e.Contains(targetPath, StringComparison.Ordinal));
-        Assert.False(File.Exists(written));
+        Assert.False(import.Wrote(root, targetPath), $"{root}\\{targetPath} ({kind}, {choice}) was written");
+        Assert.Contains(import.Report.BlockedFiles, f => f.StartsWith($"{root}\\{targetPath} (", StringComparison.Ordinal));
+        Assert.Contains(import.Log, l => l.Contains($" BLOCKED {root}\\{targetPath}", StringComparison.Ordinal));
+        // The rest of the package is imported: one locked file does not strand the settings.
+        Assert.True(import.Report.Ok, string.Join("; ", import.Report.Errors));
+        Assert.True(import.Wrote(KnownRoot.RoamingAppData, @"TestApp\config.xml"));
     }
 
     [Fact]
-    public async Task InstallFolderInsideTheAutostartFolderIsRejected()
+    public async Task SettingsFileInAnInstallFolderOnTheSystemDriveIsLeftOut()
     {
-        // Program files count as "inside the install folder" wherever that folder is, so the folder itself must not be there.
+        // A folder on the system drive can be a second name for the user profile (German Windows:
+        // "Dokumente und Einstellungen"). As install folder it passed every check, and with "settings only" a
+        // settings file below it landed in the autostart folder.
+        var (package, manifest, extra) = await ExportWithExtraFile();
+        const string startMenu = @"Dokumente und Einstellungen\me\AppData\Roaming\Microsoft\Windows\Start Menu\Programs";
+        manifest.InstallRoot = KnownRoot.SystemDrive;
+        manifest.InstallRelativePath = startMenu;
+        manifest.Files.RemoveAll(f => f.Kind == FileKind.Program);
+        extra.Root = KnownRoot.SystemDrive;
+        extra.TargetPath = startMenu + @"\Startup\start.cmd";
+        extra.Kind = FileKind.Settings;
+
+        var import = await CheckAndImport(package, manifest, ConflictChoice.SettingsOnly);
+
+        Assert.False(import.Wrote(extra.Root, extra.TargetPath));
+        Assert.Single(import.Report.BlockedFiles);
+    }
+
+    [Theory]
+    [InlineData(@"Microsoft\Windows\Start Menu\Programs\Startup")]
+    [InlineData(@"Microsoft\Windows\Start Menu")]
+    [InlineData(@"microsoft/windows/start menu/Programme/App")]
+    public async Task InstallFolderInTheStartMenuIsRejected(string installFolder)
+    {
+        // Program files count as "inside the install folder" wherever that folder is, and a PATH entry names it.
         var (package, manifest, _) = await ExportWithExtraFile();
         manifest.InstallRoot = KnownRoot.RoamingAppData;
-        manifest.InstallRelativePath = @"Microsoft\Windows\Start Menu\Programs\Startup";
-        var exe = manifest.Files.Single(f => f.Kind == FileKind.Program);
-        exe.Root = KnownRoot.RoamingAppData;
-        exe.TargetPath = @"Microsoft\Windows\Start Menu\Programs\Startup\app.exe";
+        manifest.InstallRelativePath = installFolder;
+        manifest.Files.RemoveAll(f => f.Kind == FileKind.Program);
 
-        var (report, written) = await CheckAndImport(package, manifest, exe, ConflictChoice.Install);
+        var import = await CheckAndImport(package, manifest, ConflictChoice.Install);
 
-        Assert.False(report.Ok);
-        Assert.False(File.Exists(written));
+        Assert.Contains(import.Report.Errors, e => e.Contains("Startmenü", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -142,30 +182,26 @@ public sealed class AutostartTests : IDisposable
         link.TargetPath = @"Programs\Startup\Test App.lnk";
         link.Kind = FileKind.Shortcut;
 
-        var (settingsOnly, written) = await CheckAndImport(package, manifest, link, ConflictChoice.SettingsOnly);
-        Assert.True(settingsOnly.Ok, string.Join("; ", settingsOnly.Errors));
-        Assert.False(File.Exists(written));
+        var settingsOnly = await CheckAndImport(package, manifest, ConflictChoice.SettingsOnly);
+        var full = await CheckAndImport(package, manifest, ConflictChoice.Install);
 
-        var (full, _) = await CheckAndImport(package, manifest, link, ConflictChoice.Install);
-        Assert.True(full.Ok);
-        Assert.True(File.Exists(written));
+        Assert.Empty(settingsOnly.Report.BlockedFiles);
+        Assert.False(settingsOnly.Wrote(link.Root, link.TargetPath));
+        Assert.True(full.Wrote(link.Root, link.TargetPath));
     }
 
     [Theory]
-    [InlineData(KnownRoot.StartMenu, @"Programs\Startup\App.lnk", true)]
-    [InlineData(KnownRoot.StartMenu, @"Programs\Startup", true)]
-    [InlineData(KnownRoot.StartMenu, @"programs/STARTUP/sub/App.lnk", true)]
-    [InlineData(KnownRoot.CommonStartMenu, @"Programs\StartUp\App.lnk", true)]
-    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Windows\Start Menu\Programs\Startup\App.lnk", true)]
-    [InlineData(KnownRoot.StartMenu, @"Programs\Test App\App.lnk", false)]
-    [InlineData(KnownRoot.StartMenu, @"Programs\Startup Tools\App.lnk", false)]
-    [InlineData(KnownRoot.StartMenu, @"Programs\Startup.lnk", false)]
-    [InlineData(KnownRoot.RoamingAppData, @"TestApp\Programs\Startup\start.cmd", false)]
-    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Windows\Start Menu\Programs\Test App\App.lnk", false)]
-    [InlineData(KnownRoot.LocalAppData, @"Microsoft\Windows\Start Menu\Programs\Startup\App.lnk", false)]
-    [InlineData(KnownRoot.Desktop, @"Programs\Startup\App.lnk", false)]
-    public void AutostartFolderIsRecognizedUnderEveryRootThatReachesIt(KnownRoot root, string targetPath, bool expected)
+    [InlineData(KnownRoot.StartMenu, @"Programs\Test App\App.lnk", FileKind.Shortcut)]
+    [InlineData(KnownRoot.CommonStartMenu, @"Programs\Test App\App.LNK", FileKind.Shortcut)]
+    [InlineData(KnownRoot.Desktop, "Test App.lnk", FileKind.Shortcut)]
+    [InlineData(KnownRoot.RoamingAppData, @"TestApp\Programs\Startup\start.cmd", FileKind.Settings)]
+    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Windows\Start MenuX\a.dat", FileKind.Settings)]
+    [InlineData(KnownRoot.LocalAppData, @"TestApp\cache.dat", FileKind.Settings)]
+    [InlineData(KnownRoot.LocalLowAppData, @"TestApp\save.dat", FileKind.Settings)]
+    [InlineData(KnownRoot.Documents, @"TestApp\notes.txt", FileKind.Document)]
+    [InlineData(KnownRoot.ProgramFiles, @"TestApp\app.exe", FileKind.Program)]
+    public void PlacesTheExportUsesStayOpen(KnownRoot root, string targetPath, FileKind kind)
     {
-        Assert.Equal(expected, PackageRules.IsAutostartTarget(root, targetPath));
+        Assert.Null(PackageRules.BlockedPlace(new PackageFile { Root = root, TargetPath = targetPath, Kind = kind }));
     }
 }
