@@ -54,7 +54,7 @@ public static class FileRestorer
         {
             token.ThrowIfCancellationRequested();
             // The rule is enforced here, at the write, whatever the caller checked before (threat T3).
-            if (PackageRules.BlockedPlace(file) is { } blockedReason)
+            if (PackageRules.BlockedPlace(manifest, file) is { } blockedReason)
             {
                 log.Write(LogEvent.Blocked, $"{file.Root}\\{file.TargetPath}", blockedReason);
                 context.Done(file.Size);
