@@ -93,16 +93,23 @@ public static class PackageRules
 
     /// <summary>
     /// A settings file must lie in a folder of the program, as the export finds them (WindowsExporter.MatchingFolders):
-    /// a top folder named like the program, or vendor\program below any vendor but Microsoft. Otherwise "settings
-    /// only" could overwrite another program that lives in AppData (winget.exe in WindowsApps, OneDrive, XLSTART).
+    /// a top folder named like the program, or vendor\program. Otherwise "settings only" could overwrite another
+    /// program that lives in AppData (winget.exe in WindowsApps, OneDrive, XLSTART). Folders many programs share
+    /// count as neither, whatever the package calls itself: Programs holds per-user installs, which settings never
+    /// overwrite.
     /// </summary>
     private static bool InProgramSettingsFolder(PackageManifest manifest, string targetPath)
     {
         var parts = WinPath.Normalize(targetPath).Split('\\');
+        if (parts.Length < 2 || SharedAppDataFolders.Contains(parts[0]))
+        {
+            return false;
+        }
         var keywords = ProgramKeywords.From(manifest.ProgramName);
-        return parts.Length >= 2 && keywords.Matches(parts[0])
-            || parts.Length >= 3 && !parts[0].Equals("Microsoft", StringComparison.OrdinalIgnoreCase) && keywords.Matches(parts[1]);
+        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]);
     }
+
+    private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
 
     /// <summary>Program files and every file on the system drive must lie inside the install folder.</summary>
     public static string? CheckFilePlace(PackageManifest manifest, PackageFile file)

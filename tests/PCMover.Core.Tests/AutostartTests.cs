@@ -251,11 +251,29 @@ public sealed class AutostartTests : IDisposable
     private static readonly PackageManifest TestAppManifest = new() { ProgramName = "Test App" };
 
     [Fact]
-    public void StartMenuRuleHoldsOnlyAtFolderBoundaries()
+    public void StartMenuRuleHoldsOnlyAtFolderBoundaries() =>
+        // "Start MenuX" is no Start Menu. A document, because settings files below Microsoft\ are left out anyway.
+        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Document }));
+
+    [Theory]
+    [InlineData("Test App", @"testapp/config.ini", true)]
+    [InlineData("Test App", @"vendor/TESTAPP/config.ini", true)]
+    [InlineData("Test App", @"MICROSOFT/TestApp/x.dat", false)]
+    [InlineData("Test App", @"config.ini", false)]
+    // A program named like its vendor claims nothing (ProgramKeywords).
+    [InlineData("Microsoft 365", @"Microsoft\WindowsApps\winget.exe", false)]
+    [InlineData("Microsoft 365", @"Microsoft\Excel\XLSTART\macro.xlam", false)]
+    // Folders shared by many programs are neither a program folder nor a vendor level.
+    [InlineData("Programs", @"Programs\Microsoft VS Code\Code.exe", false)]
+    [InlineData("Packages", @"Packages\Some.App_8wekyb3d8bbwe\LocalState\a.dat", false)]
+    [InlineData("Temp", @"Temp\x.cmd", false)]
+    [InlineData("Test App", @"Programs\TestApp\app.exe", false)]
+    [InlineData("Test App", @"Packages\TestApp\a.dat", false)]
+    [InlineData("Test App", @"Temp\TestApp\a.dat", false)]
+    public void SettingsFileMustLieInAFolderOfTheProgram(string programName, string targetPath, bool allowed)
     {
-        // "Start MenuX" is no Start Menu; the file is left out only because Microsoft\Windows is no folder of Test App.
-        var reason = PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Settings });
-        Assert.NotNull(reason);
-        Assert.DoesNotContain("Startmenü", reason, StringComparison.Ordinal);
+        var manifest = new PackageManifest { ProgramName = programName };
+        var reason = PackageRules.BlockedPlace(manifest, new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = targetPath, Kind = FileKind.Settings });
+        Assert.True((reason is null) == allowed, reason ?? "allowed");
     }
 }
