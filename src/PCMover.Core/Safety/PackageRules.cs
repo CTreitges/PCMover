@@ -70,11 +70,15 @@ public static class PackageRules
     /// writes settings files, writes into the AppData folders only. They hold above the folder names inside the
     /// Start Menu, so a localized second name of Programs or Startup changes nothing.
     /// </summary>
-    public static string? BlockedPlace(PackageFile file)
+    public static string? BlockedPlace(PackageManifest manifest, PackageFile file)
     {
         if (file.Kind == FileKind.Settings && !SettingsRoots.Contains(file.Root))
         {
             return "Einstellungsdatei außerhalb der AppData-Ordner";
+        }
+        if (file.Kind == FileKind.Settings && !InProgramSettingsFolder(manifest, file.TargetPath))
+        {
+            return "Einstellungsdatei außerhalb der Ordner dieses Programms";
         }
         if (file.Root == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, file.TargetPath) is not null)
         {
@@ -85,6 +89,19 @@ public static class PackageRules
             return "in Startmenü, Autostart und Desktop nur Verknüpfungen (.lnk)";
         }
         return null;
+    }
+
+    /// <summary>
+    /// A settings file must lie in a folder of the program, as the export finds them (WindowsExporter.MatchingFolders):
+    /// a top folder named like the program, or vendor\program below any vendor but Microsoft. Otherwise "settings
+    /// only" could overwrite another program that lives in AppData (winget.exe in WindowsApps, OneDrive, XLSTART).
+    /// </summary>
+    private static bool InProgramSettingsFolder(PackageManifest manifest, string targetPath)
+    {
+        var parts = WinPath.Normalize(targetPath).Split('\\');
+        var keywords = ProgramKeywords.From(manifest.ProgramName);
+        return parts.Length >= 2 && keywords.Matches(parts[0])
+            || parts.Length >= 3 && !parts[0].Equals("Microsoft", StringComparison.OrdinalIgnoreCase) && keywords.Matches(parts[1]);
     }
 
     /// <summary>Program files and every file on the system drive must lie inside the install folder.</summary>
@@ -112,7 +129,7 @@ public static class PackageRules
             return result;
         }
         // A file the import leaves out is neither checked nor written, so it is no program file of the package.
-        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(f) is null))
+        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(manifest, f) is null))
         {
             var relative = WinPath.RelativeIfBelow(manifest.InstallRelativePath, file.TargetPath);
             if (relative is { Length: > 0 })

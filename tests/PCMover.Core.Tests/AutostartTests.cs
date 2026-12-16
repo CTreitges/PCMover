@@ -114,6 +114,16 @@ public sealed class AutostartTests : IDisposable
         { KnownRoot.Documents, @"WindowsPowerShell\Microsoft.PowerShell_profile.ps1", FileKind.Settings, ConflictChoice.SettingsOnly },
         { KnownRoot.ProgramFiles, @"OtherApp\other.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
         { KnownRoot.Desktop, "start.cmd", FileKind.Settings, ConflictChoice.SettingsOnly },
+        // "Settings only" may not overwrite another program that lives in AppData (review of P-9): a settings file
+        // must lie in a folder of this program, as the export finds them (top folder or vendor\program).
+        { KnownRoot.LocalAppData, @"Microsoft\WindowsApps\winget.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.LocalAppData, @"Microsoft\WindowsApps\python.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.LocalAppData, @"Microsoft\OneDrive\OneDrive.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.LocalAppData, @"Programs\Microsoft VS Code\Code.exe", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.RoamingAppData, @"Microsoft\Excel\XLSTART\macro.xlam", FileKind.Settings, ConflictChoice.SettingsOnly },
+        { KnownRoot.RoamingAppData, @"OtherApp\config.xml", FileKind.Settings, ConflictChoice.SettingsOnly },
+        // The vendor level is not searched below Microsoft, so "Microsoft\<program name>" is no folder of the program.
+        { KnownRoot.RoamingAppData, @"Microsoft\TestApp\config.xml", FileKind.Settings, ConflictChoice.SettingsOnly },
     };
 
     [Theory]
@@ -227,13 +237,25 @@ public sealed class AutostartTests : IDisposable
     [InlineData(KnownRoot.CommonStartMenu, @"Programs\Test App\App.LNK", FileKind.Shortcut)]
     [InlineData(KnownRoot.Desktop, "Test App.lnk", FileKind.Shortcut)]
     [InlineData(KnownRoot.RoamingAppData, @"TestApp\Programs\Startup\start.cmd", FileKind.Settings)]
-    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Windows\Start MenuX\a.dat", FileKind.Settings)]
+    [InlineData(KnownRoot.RoamingAppData, @"Vendor\TestApp\config.ini", FileKind.Settings)]
+    [InlineData(KnownRoot.LocalAppData, @"Programs\TestApp\app.exe", FileKind.Program)]
     [InlineData(KnownRoot.LocalAppData, @"TestApp\cache.dat", FileKind.Settings)]
     [InlineData(KnownRoot.LocalLowAppData, @"TestApp\save.dat", FileKind.Settings)]
     [InlineData(KnownRoot.Documents, @"TestApp\notes.txt", FileKind.Document)]
     [InlineData(KnownRoot.ProgramFiles, @"TestApp\app.exe", FileKind.Program)]
     public void PlacesTheExportUsesStayOpen(KnownRoot root, string targetPath, FileKind kind)
     {
-        Assert.Null(PackageRules.BlockedPlace(new PackageFile { Root = root, TargetPath = targetPath, Kind = kind }));
+        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = root, TargetPath = targetPath, Kind = kind }));
+    }
+
+    private static readonly PackageManifest TestAppManifest = new() { ProgramName = "Test App" };
+
+    [Fact]
+    public void StartMenuRuleHoldsOnlyAtFolderBoundaries()
+    {
+        // "Start MenuX" is no Start Menu; the file is left out only because Microsoft\Windows is no folder of Test App.
+        var reason = PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Settings });
+        Assert.NotNull(reason);
+        Assert.DoesNotContain("Startmenü", reason, StringComparison.Ordinal);
     }
 }
