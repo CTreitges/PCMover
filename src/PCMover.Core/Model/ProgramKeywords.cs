@@ -28,6 +28,12 @@ public sealed partial class ProgramKeywords
     public static ProgramKeywords From(string displayName)
     {
         var cleaned = Cleanup(displayName);
+        // A name that shrinks to a vendor word ("Microsoft 365" -> "Microsoft") must not claim the vendor's
+        // whole folder, registry key or shortcuts.
+        if (Generic.Contains(cleaned) || Generic.Contains(cleaned.Replace(" ", "")))
+        {
+            return new ProgramKeywords([], []);
+        }
         var words = new List<string>();
         if (cleaned.Length >= 3)
         {
