@@ -16,6 +16,7 @@ public static class PackageVerifier
     /// <param name="ProgramRegistryRoots">Manifest roots that belong to this program; keys outside them are blocked.</param>
     /// <param name="TaskXml">Checked task XML per task label, as read once from the package.</param>
     /// <param name="BlockedFiles">Files the import leaves out because of their place (<see cref="PackageRules.BlockedPlace"/>), each with its reason.</param>
+    /// <param name="ProgramFiles">Program files of the package (<see cref="PackageRules.PackagedProgramFiles"/>) the commands were checked against.</param>
     public sealed record Report(
         IReadOnlyList<string> Errors,
         IReadOnlyList<string> BlockedRegistryKeys,
@@ -23,7 +24,8 @@ public static class PackageVerifier
         IReadOnlyList<RegistryDump> RegistryDumps,
         IReadOnlyList<string> ProgramRegistryRoots,
         IReadOnlyDictionary<string, string> TaskXml,
-        IReadOnlyList<string> BlockedFiles)
+        IReadOnlyList<string> BlockedFiles,
+        HashSet<string> ProgramFiles)
     {
         public bool Ok => Errors.Count == 0;
 
@@ -176,7 +178,7 @@ public static class PackageVerifier
                 errors.Add($"PATH-Eintrag „{entry.RelativeToInstall}“: {reason}");
             }
         }
-        return new Report(errors, blocked, external, dumps, programRoots, taskXml, blockedFiles);
+        return new Report(errors, blocked, external, dumps, programRoots, taskXml, blockedFiles, packaged);
     }
 
     /// <summary>Reads a registry or task file once and returns its text only if its hash matches the manifest.</summary>

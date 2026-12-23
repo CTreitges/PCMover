@@ -172,6 +172,7 @@ public sealed class FolderLinkTests : IDisposable
         Assert.Contains(log, l => l.Contains(@" BLOCKED SystemDrive\Tools\Foo\plugins\deep\svc.exe", StringComparison.Ordinal));
         // A file that is left out is no program file of the package, so no service may run what lies there instead.
         Assert.Equal(["Dienst BehindLink"], report.ExternalCommands);
+        Assert.Equal(["app.exe"], report.ProgramFiles);
     }
 
     [Theory]
@@ -230,6 +231,17 @@ public sealed class FolderLinkTests : IDisposable
 
         Assert.Empty(report.BlockedFiles);
         Assert.True(File.Exists(Path.Combine(otherDrive, "Test App.lnk")));
+    }
+
+    [Theory]
+    [InlineData("Tools\u0001\\Foo")]
+    [InlineData("0123456789", 30)]
+    public async Task InstallFolderWindowsCannotNameIsAnErrorAndNoCrash(string name, int repeat = 1)
+    {
+        _manifest.InstallRoot = KnownRoot.SystemDrive;
+        _manifest.InstallRelativePath = string.Concat(Enumerable.Repeat(name, repeat));
+
+        Assert.StartsWith("Installationsordner", Assert.Single((await Verify()).Errors), StringComparison.Ordinal);
     }
 
     [Fact]

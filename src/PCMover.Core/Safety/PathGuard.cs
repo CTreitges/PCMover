@@ -8,6 +8,9 @@ namespace PCMover.Core.Safety;
 /// </summary>
 public static partial class PathGuard
 {
+    /// <summary>Longest file or folder name NTFS can store.</summary>
+    private const int MaxNameLength = 255;
+
     public static bool IsSafeRelative(string relative, out string reason)
     {
         reason = "";
@@ -43,6 +46,11 @@ public static partial class PathGuard
                 reason = "Pfadteil endet mit Punkt oder Leerzeichen (Windows würde ihn umdeuten)";
                 return false;
             }
+            if (segment.Length > MaxNameLength)
+            {
+                reason = "Pfadteil länger als 255 Zeichen";
+                return false;
+            }
             if (ShortName().IsMatch(segment))
             {
                 reason = "Kurzname (8.3) im Pfad";
@@ -54,7 +62,7 @@ public static partial class PathGuard
                 return false;
             }
         }
-        if (relative.IndexOfAny(['\0', '<', '>', '"', '|', '?', '*']) >= 0)
+        if (relative.IndexOfAny(['<', '>', '"', '|', '?', '*']) >= 0 || relative.Any(c => c < ' '))
         {
             reason = "ungültiges Zeichen im Pfad";
             return false;
