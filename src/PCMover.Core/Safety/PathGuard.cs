@@ -96,6 +96,38 @@ public static partial class PathGuard
         return p.StartsWith(prefix, comparison) ? p[prefix.Length..] : null;
     }
 
+    /// <summary>
+    /// The first folder below <paramref name="root"/> on the way to <paramref name="relativeFolder"/> (included) that is
+    /// a junction or another link on this PC, or null. Such a folder is a second name for another place, which rules on
+    /// the path text cannot see. The root itself does not count: this PC says where it is, not the package.
+    /// </summary>
+    public static string? FindFolderLink(string root, string relativeFolder)
+    {
+        if (!IsSafeRelative(relativeFolder, out _))
+        {
+            // Refused for its text already, wherever it leads.
+            return null;
+        }
+        var folder = root;
+        foreach (var segment in relativeFolder.Split('\\', '/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            folder = Path.Combine(folder, segment);
+            try
+            {
+                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    return folder;
+                }
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Not there yet, so nothing below it is either; the import creates plain folders.
+                return null;
+            }
+        }
+        return null;
+    }
+
     // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.
     [GeneratedRegex(@"~\d", RegexOptions.CultureInvariant)]
     private static partial Regex ShortName();

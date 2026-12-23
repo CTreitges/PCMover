@@ -75,7 +75,7 @@ public sealed class AutostartTests : IDisposable
     /// <summary>Checks the package and, only if the check passes, restores it as the importer would.</summary>
     private async Task<Import> CheckAndImport(string package, PackageManifest manifest, ConflictChoice choice)
     {
-        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         var target = Dir($"target-{choice}");
         using var log = new OperationLog(null);
         if (report.Ok)
@@ -193,7 +193,7 @@ public sealed class AutostartTests : IDisposable
         manifest.Files.Add(new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start Menu\Programs\Startup\x.exe", Kind = FileKind.Program });
         manifest.Files.Add(new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\app.exe", Kind = FileKind.Program });
 
-        Assert.Equal(["app.exe"], PackageRules.PackagedProgramFiles(manifest));
+        Assert.Equal(["app.exe"], PackageRules.PackagedProgramFiles(manifest, EmptyPc.Resolve));
     }
 
     [Theory]
@@ -245,7 +245,7 @@ public sealed class AutostartTests : IDisposable
     [InlineData(KnownRoot.ProgramFiles, @"TestApp\app.exe", FileKind.Program)]
     public void PlacesTheExportUsesStayOpen(KnownRoot root, string targetPath, FileKind kind)
     {
-        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = root, TargetPath = targetPath, Kind = kind }));
+        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = root, TargetPath = targetPath, Kind = kind }, EmptyPc.Resolve));
     }
 
     private static readonly PackageManifest TestAppManifest = new() { ProgramName = "Test App" };
@@ -253,7 +253,7 @@ public sealed class AutostartTests : IDisposable
     [Fact]
     public void StartMenuRuleHoldsOnlyAtFolderBoundaries() =>
         // "Start MenuX" is no Start Menu. A document, because settings files below Microsoft\ are left out anyway.
-        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Document }));
+        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Document }, EmptyPc.Resolve));
 
     [Theory]
     [InlineData("Test App", @"testapp/config.ini", true)]
@@ -273,7 +273,7 @@ public sealed class AutostartTests : IDisposable
     public void SettingsFileMustLieInAFolderOfTheProgram(string programName, string targetPath, bool allowed)
     {
         var manifest = new PackageManifest { ProgramName = programName };
-        var reason = PackageRules.BlockedPlace(manifest, new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = targetPath, Kind = FileKind.Settings });
+        var reason = PackageRules.BlockedPlace(manifest, new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = targetPath, Kind = FileKind.Settings }, EmptyPc.Resolve);
         Assert.True((reason is null) == allowed, reason ?? "allowed");
     }
 }

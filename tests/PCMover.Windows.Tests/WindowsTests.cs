@@ -75,6 +75,21 @@ public class ImporterRuleTests
     }
 
     [Fact]
+    public void EverySecondNameOnTheRealSystemDriveIsRefusedAsInstallFolder()
+    {
+        // Reads C:\ only. Every Windows has "Documents and Settings" there; a German one also "Programme" and
+        // "Dokumente und Einstellungen", which no list of names knew.
+        var drive = WindowsRoots.Resolve(KnownRoot.SystemDrive);
+        var links = new DirectoryInfo(drive).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0 })
+            .Where(d => d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .Select(d => d.Name)
+            .ToList();
+        Assert.NotEmpty(links);
+        Assert.All(links, link => Assert.NotNull(PCMover.Core.Safety.PackageRules.CheckInstallFolder(
+            new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = link + @"\PCMoverTest" }, WindowsRoots.Resolve)));
+    }
+
+    [Fact]
     public void TaskXmlLosesForeignUserId()
     {
         const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";

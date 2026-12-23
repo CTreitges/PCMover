@@ -32,7 +32,8 @@ public static class PackageVerifier
         public static string TaskLabel(TaskEntry task) => $"Aufgabe {task.TaskPath}{task.Name}";
     }
 
-    public static async Task<Report> VerifyAsync(string packageDirectory, PackageManifest manifest, Action<long>? onBytes, CancellationToken cancellationToken)
+    /// <param name="resolveRoot">Where the roots are on this PC: some places are only recognized there (junctions).</param>
+    public static async Task<Report> VerifyAsync(string packageDirectory, PackageManifest manifest, Func<KnownRoot, string> resolveRoot, Action<long>? onBytes, CancellationToken cancellationToken)
     {
         var errors = new List<string>();
         var blocked = new List<string>();
@@ -43,7 +44,7 @@ public static class PackageVerifier
         {
             errors.Add($"ungültige winget-ID „{manifest.WingetId}“");
         }
-        if (PackageRules.CheckInstallFolder(manifest) is { } installError)
+        if (PackageRules.CheckInstallFolder(manifest, resolveRoot) is { } installError)
         {
             errors.Add(installError);
         }
@@ -61,7 +62,7 @@ public static class PackageVerifier
                 errors.Add(placeError);
                 continue;
             }
-            if (PackageRules.BlockedPlace(manifest, file) is { } blockedReason)
+            if (PackageRules.BlockedPlace(manifest, file, resolveRoot) is { } blockedReason)
             {
                 // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
                 // After CheckFilePlace, so a target outside the install folder still rejects the package.
@@ -113,7 +114,7 @@ public static class PackageVerifier
                 dumps.Add(System.Text.Json.JsonSerializer.Deserialize<RegistryDump>(content, ManifestStore.JsonOptions) ?? new RegistryDump());
             }
         }
-        var packaged = PackageRules.PackagedProgramFiles(manifest);
+        var packaged = PackageRules.PackagedProgramFiles(manifest, resolveRoot);
         var programRoots = new List<string>();
         foreach (var root in manifest.RegistryRoots)
         {

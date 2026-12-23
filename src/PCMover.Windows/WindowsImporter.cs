@@ -70,7 +70,7 @@ public static class WindowsImporter
         }
 
         context.Phase("Paket prüfen");
-        var report = await PackageVerifier.VerifyAsync(packageDirectory, manifest, context.Done, token).ConfigureAwait(false);
+        var report = await PackageVerifier.VerifyAsync(packageDirectory, manifest, WindowsRoots.Resolve, context.Done, token).ConfigureAwait(false);
         if (!report.Ok)
         {
             foreach (var error in report.Errors)
@@ -324,7 +324,7 @@ public static class WindowsImporter
             {
                 continue;
             }
-            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, PackageRules.PackagedProgramFiles(manifest))
+            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, PackageRules.PackagedProgramFiles(manifest, WindowsRoots.Resolve))
                 ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
             var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
             await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
