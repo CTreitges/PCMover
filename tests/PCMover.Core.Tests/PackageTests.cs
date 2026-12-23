@@ -292,6 +292,18 @@ public sealed class PackageTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public void FileWithoutTargetIsRejected(string targetPath)
+    {
+        // No export writes this. The rules read the target of every file and would stop with a NullReferenceException.
+        var package = Dir("no-target");
+        File.WriteAllText(Path.Combine(package, "manifest.json"),
+            $$"""{ "formatVersion": 3, "complete": true, "files": [ { "packagePath": "a.dat", "root": "Documents", "kind": "Document", "targetPath": {{targetPath}} } ] }""");
+        Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
+    }
+
     [Fact]
     public async Task CanceledExportLeavesIncompletePackage()
     {

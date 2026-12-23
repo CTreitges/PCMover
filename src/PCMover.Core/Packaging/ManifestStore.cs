@@ -75,6 +75,10 @@ public static class ManifestStore
         {
             throw new IncompletePackageException(manifest.ProgramName);
         }
+        if (manifest.Files.Any(f => string.IsNullOrEmpty(f.TargetPath)))
+        {
+            throw new InvalidDataException($"{ManifestFileName} ist beschädigt: Datei ohne Ziel");
+        }
         return manifest;
     }
 
