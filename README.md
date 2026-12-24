@@ -41,7 +41,8 @@ kann sie auslesen. Bewahre Pakete nur dort auf, wo sonst niemand lesen kann, und
 3. „Importieren“. Ist ein Programm schon installiert, fragt PCMover je Programm: „Überspringen“, „Nur Einstellungen“
    oder „Komplett ersetzen“. Nichts wird still überschrieben. Dieselbe Frage kommt, wenn der Programmordner schon Dateien
    enthält und nicht sicher zu dem Programm gehört, das du ersetzt: Er kann ein Rest sein oder einem Programm gehören, das
-   Windows seinen Ordner nicht nennt (PowerShell, Node.js). Installiert winget das Programm, entfällt diese Frage, weil
+   Windows seinen Ordner nicht nennt (PowerShell, Node.js). Es genügt, wenn in einem Ordner darüber Dateien liegen, etwa im
+   Ordner des Herstellers. Installiert winget das Programm, entfällt diese Frage, weil
    PCMover dann keinen Programmordner kopiert. Gehört der Ordner sicher einem anderen Programm, wird das Paket abgelehnt.
 4. Vor jedem Schreiben sichert PCMover die betroffenen Dateien und Registry-Werte nach
    `Dokumente\PCMover_Backups\<Programm>_<Zeit>`. Am Ende steht ein Bericht je Programm.

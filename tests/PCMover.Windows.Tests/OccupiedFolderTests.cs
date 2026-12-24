@@ -87,6 +87,24 @@ public sealed class OccupiedFolderTests : IDisposable
         Assert.Equal("Foo 1.2", OccupiedFolder.Find(Package("Foo 1.3", KnownRoot.ProgramFiles, "Foo"), null, installed, Root)?.Owner);
     }
 
+    // The user must see where the files go, and must not be calmed by the name of the program that lies beside the target.
+    [Theory]
+    [InlineData(@"Maker\New", @"Maker\Foo", @"Maker", null)]
+    [InlineData(@"Maker\Foo", @"Maker\Foo\bin\64bit", @"Maker", "Foo")]
+    [InlineData("Maker", @"Maker\Foo", "Maker", "Foo")]
+    public void TheQuestionNamesTheTargetAndNoProgramBesideIt(string target, string own, string occupied, string? owner)
+    {
+        File.WriteAllText(Path.Combine(Folder("Maker"), "readme.txt"), "");
+        ProgramInfo[] installed = [new() { Name = "Foo", InstallLocation = Folder(own) }];
+
+        var found = OccupiedFolder.Find(Package("Foo", KnownRoot.ProgramFiles, target), installed[0], installed, Root)!;
+
+        var folder = Path.Combine(Root(KnownRoot.ProgramFiles), target);
+        Assert.Equal((Folder(occupied), owner), (found.Path, found.Owner));
+        Assert.Contains($"„{folder}“", found.Description, StringComparison.Ordinal);
+        Assert.Equal(owner is not null, found.Description.Contains("„Foo“", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void WithoutProgramFilesNobodyIsAsked()
     {

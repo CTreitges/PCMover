@@ -8,12 +8,15 @@ namespace PCMover.Windows;
 /// their folder (PowerShell, Node.js), so <see cref="WindowsImporter.ForeignOwner"/> finds no owner for it. It may as well
 /// be what an uninstalled program left behind, therefore the import asks instead of refusing the package.
 /// </summary>
+/// <param name="Target">The folder the import writes into.</param>
+/// <param name="Path">The folder that holds files: the target itself or one around it.</param>
 /// <param name="Owner">The program Windows lists there, for example another version of the one in the package; null if it lists none.</param>
-public sealed record OccupiedFolder(string Path, string? Owner)
+public sealed record OccupiedFolder(string Target, string Path, string? Owner)
 {
-    public string Description => Owner is null
-        ? $"Der Ordner „{Path}“ enthält schon Dateien, und Windows nennt kein Programm dazu"
-        : $"Der Ordner „{Path}“ enthält schon Dateien von „{Owner}“";
+    /// <summary>Always with the target: the folder around it may be the one of a vendor.</summary>
+    public string Description =>
+        (Path.Equals(Target, StringComparison.OrdinalIgnoreCase) ? $"Der Ordner „{Target}“ enthält schon Dateien" : $"Der Ordner „{Target}“ liegt in „{Path}“, und dort gibt es schon Dateien")
+        + (Owner is null ? ", zu denen Windows kein Programm nennt" : $" von „{Owner}“");
 
     /// <param name="replaced">The installed program the user agreed to replace; null if the program counts as not installed.</param>
     /// <param name="resolveRoot">Where the roots are; a test gives folders of its own.</param>
@@ -32,7 +35,7 @@ public sealed record OccupiedFolder(string Path, string? Owner)
             if (!ReferenceEquals(program, replaced) && program.InstallLocation is { } location && !IsAroundARoot(location, resolveRoot)
                 && !(own is not null && PathGuard.RelativeIfBelow(own, location) is "") && InOneAnother(location, target) && Directory.Exists(location))
             {
-                return new OccupiedFolder(PathGuard.RelativeIfBelow(location, target) is not null ? location : target, program.Name);
+                return new OccupiedFolder(target, PathGuard.RelativeIfBelow(location, target) is not null ? location : target, program.Name);
             }
         }
         if (own is not null && PathGuard.RelativeIfBelow(own, target) is not null)
@@ -50,7 +53,8 @@ public sealed record OccupiedFolder(string Path, string? Owner)
             return null;
         }
         var folder = PathGuard.Resolve(resolveRoot(root), relative);
-        return new OccupiedFolder(folder, own is not null && InOneAnother(own, folder) ? replaced!.Name : null);
+        // Its name would calm the user, so it is given only if its folder lies in the target, not somewhere beside it.
+        return new OccupiedFolder(target, folder, own is not null && PathGuard.RelativeIfBelow(target, own) is not null ? replaced!.Name : null);
     }
 
     private static bool InOneAnother(string folder, string other) =>
