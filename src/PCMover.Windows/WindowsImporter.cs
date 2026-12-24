@@ -267,6 +267,22 @@ public static class WindowsImporter
         }
     }
 
+    /// <summary>Account to create a service with; null = the service is not created. The note goes to the report.</summary>
+    internal static (string? Account, string? Note) AccountFor(ServiceEntry service)
+    {
+        if (service.Account is null)
+        {
+            return (ServiceAccounts.LocalSystem, $"Dienst {service.Name}: Das Paket nennt kein Konto (ältere PCMover-Version), er läuft als LocalSystem");
+        }
+        var account = ServiceAccounts.Transferable(service.Account, service.Name);
+        return (account, account is null
+            ? $"Dienst {service.Name} nicht angelegt: Er lief unter dem Konto „{service.Account}“, dessen Passwort nicht im Paket steht. Bitte das Programm neu installieren oder den Dienst von Hand einrichten"
+            : null);
+    }
+
+    internal static string[] CreateArguments(ServiceEntry service, string binPath, string account) =>
+        ["create", service.Name, "binPath=", binPath, "start=", service.StartMode, "DisplayName=", service.DisplayName ?? service.Name, "obj=", account];
+
     private static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, HashSet<string> external, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
     {
         var existing = ServiceScanner.ReadAll().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -284,18 +300,27 @@ public static class WindowsImporter
                 log.Write(LogEvent.Skipped, $"Dienst {service.Name}", "existiert schon");
                 continue;
             }
+            var (account, accountNote) = AccountFor(service);
+            if (accountNote is not null)
+            {
+                notes.Add(accountNote);
+            }
+            if (account is null)
+            {
+                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "eigenes Konto, Passwort nicht im Paket");
+                continue;
+            }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
             var create = await ProcessRunner.RunAsync(SystemTools.ServiceControl,
-                ["create", service.Name, "binPath=", binPath, "start=", service.StartMode, "DisplayName=", service.DisplayName ?? service.Name],
-                token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                CreateArguments(service, binPath, account), token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             if (create.ExitCode != 0)
             {
                 log.Write(LogEvent.Failed, $"Dienst {service.Name}", create.Output.Trim());
                 notes.Add($"Dienst {service.Name} nicht angelegt (sc {create.ExitCode})");
                 continue;
             }
-            log.Write(LogEvent.Copied, $"Dienst {service.Name}", $"Start {service.StartMode}");
+            log.Write(LogEvent.Copied, $"Dienst {service.Name}", $"Start {service.StartMode}, Konto {account}");
             if (service.StartMode == "auto")
             {
                 var start = await ProcessRunner.RunAsync(SystemTools.ServiceControl, ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);

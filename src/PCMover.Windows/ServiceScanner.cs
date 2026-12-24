@@ -1,8 +1,9 @@
 using Microsoft.Win32;
+using PCMover.Core.Safety;
 
 namespace PCMover.Windows;
 
-public sealed record ServiceInfo(string Name, string? DisplayName, string Executable, string? Arguments, int Type, int Start);
+public sealed record ServiceInfo(string Name, string? DisplayName, string Executable, string? Arguments, int Type, int Start, string Account);
 
 /// <summary>Reads Windows services from HKLM\SYSTEM\CurrentControlSet\Services (no WMI needed).</summary>
 public static class ServiceScanner
@@ -27,7 +28,9 @@ public static class ServiceScanner
                 var type = key.GetValue("Type") is int t ? t : 0;
                 var start = key.GetValue("Start") is int s ? s : 3;
                 var (exe, args) = ParseImagePath(imagePath, type);
-                list.Add(new ServiceInfo(name, key.GetValue("DisplayName") as string, exe, args, type, start));
+                list.Add(new ServiceInfo(name, key.GetValue("DisplayName") as string, exe, args, type, start,
+                    // Windows runs a service without this value as LocalSystem.
+                    key.GetValue("ObjectName") as string ?? ServiceAccounts.LocalSystem));
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
             {

@@ -44,7 +44,8 @@ $svc = "$env:ProgramFiles\PCMoverTestService"
 New-Item -ItemType Directory -Force $svc | Out-Null
 Copy-Item "$TestAppDir\*" $svc -Recurse -Force
 New-UninstallEntry 'PCMoverTestService' 'PCMover Test Service' $svc
-sc.exe create PCMoverTestSvc binPath= "`"$svc\pcmover-testapp.exe`" service" start= auto DisplayName= "PCMover Test Service" | Out-Host
+# LocalService, not the default LocalSystem: the import must keep the account (audit P-4).
+sc.exe create PCMoverTestSvc binPath= "`"$svc\pcmover-testapp.exe`" service" start= auto DisplayName= "PCMover Test Service" obj= "NT AUTHORITY\LocalService" | Out-Host
 sc.exe start PCMoverTestSvc | Out-Host
 $action = New-ScheduledTaskAction -Execute "$svc\pcmover-testapp.exe" -Argument 'task'
 $trigger = New-ScheduledTaskTrigger -Daily -At 3am

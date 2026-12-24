@@ -120,10 +120,12 @@ $checks['PCMover Test App'] = @{
 }
 "Test App: $appOut"
 $service = Get-Service PCMoverTestSvc -ErrorAction SilentlyContinue
+$serviceAccount = (Get-CimInstance Win32_Service -Filter "Name='PCMoverTestSvc'").StartName
+"Dienstkonto: $serviceAccount"
 $task = Get-ScheduledTask -TaskName PCMoverTestTask -ErrorAction SilentlyContinue
 $checks['PCMover Test Service'] = @{
     Start = $service.Status -eq 'Running'
-    Settings = $null -ne $task -and $service.StartType -eq 'Automatic'
+    Settings = $null -ne $task -and $service.StartType -eq 'Automatic' -and $serviceAccount -eq 'NT AUTHORITY\LocalService'
 }
 
 $started = @($checks.Values | Where-Object { $_.Start }).Count
