@@ -17,6 +17,12 @@ internal static partial class Program
 {
     private const double LimitMs = 250;
 
+    /// <summary>
+    /// A window that does not answer for this long during the import hangs. The known standstill of a few seconds around
+    /// the closing of a dialog (up to about 8 s) and one time-out of UI Automation (20 s) stay below.
+    /// </summary>
+    private const double HangMs = 30_000;
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -208,10 +214,10 @@ internal static partial class Program
         var settingsOnly = expected.Count(name => report.Contains($"{name}: nur Einstellungen", StringComparison.Ordinal));
         Console.WriteLine($"KONFLIKT-CHECK: Dialog {options} Optionen, Backup {(backups.Count > 0 ? "ja" : "nein")}, " +
             $"Dialoge {dialogs.Count}, nur Einstellungen {settingsOnly}/{expected.Count}, Sicherungen mit Inhalt {backups.Count}, " +
-            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen)");
-        // The longest time without an answer is shown, not judged: the window stands still for seconds around the closing of
-        // a dialog while UI Automation is asking (3.7 s in a good run of 2026-12-24); the reason is not known yet.
-        return options == 3 && backups.Count > 0 && dialogs.Count == expected.Count && settingsOnly == expected.Count;
+            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen, Grenze {HangMs:F0} ms)");
+        // The window stands still for seconds around the closing of a dialog while UI Automation is asking (3.7 s in a good
+        // run of 2026-12-24); the reason is not known yet, so the time is shown and only a real hang is an error.
+        return options == 3 && backups.Count > 0 && dialogs.Count == expected.Count && settingsOnly == expected.Count && meter.Max < HangMs;
     }
 
     /// <summary>
