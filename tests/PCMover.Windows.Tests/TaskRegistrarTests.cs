@@ -118,6 +118,28 @@ public sealed class TaskRegistrarTests : IDisposable
         }
     }
 
+    // The comparison above also holds if both ways refuse. An admin (CI) must get the task with its account.
+    [Theory]
+    [InlineData("S-1-5-18")]
+    [InlineData("S-1-5-19")]
+    [InlineData("S-1-5-20")]
+    public async Task ABuiltInAccountStays(string sid)
+    {
+        var xml = PCMover.Core.Safety.TaskRights.Prepare(Xml(Command, $"<Principals><Principal id=\"Author\"><UserId>{sid}</UserId></Principal></Principals>"))!;
+
+        var problem = await Register("Updater", xml);
+
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Null(problem);
+            Assert.Contains($"<UserId>{sid}</UserId>", (string)Find("Updater")!.Xml);
+        }
+        else
+        {
+            Assert.NotNull(problem);
+        }
+    }
+
     private static string Describe(dynamic? task) =>
         task is null ? "none" : $"{task.Definition.Principal.UserId}|{task.Definition.Principal.GroupId}|{task.Definition.Principal.LogonType}|{task.Definition.Principal.RunLevel}|{task.Enabled}";
 

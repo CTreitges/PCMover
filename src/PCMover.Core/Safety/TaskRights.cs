@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -8,7 +10,7 @@ namespace PCMover.Core.Safety;
 /// it runs as stays only if every PC has it; everything that gives the task other rights than the importing user has
 /// is named for the report.
 /// </summary>
-public static class TaskRights
+public static partial class TaskRights
 {
     // The same on every PC. A SID is the one spelling that Windows reads in every language.
     private static readonly Dictionary<string, string> BuiltInAccounts = new(StringComparer.OrdinalIgnoreCase)
@@ -18,10 +20,14 @@ public static class TaskRights
         ["S-1-5-20"] = ServiceAccounts.NetworkService,
     };
 
+    // Names for the report; the groups that programs use for their tasks.
     private static readonly Dictionary<string, string> KnownGroups = new(StringComparer.OrdinalIgnoreCase)
     {
         ["S-1-5-32-544"] = "Administratoren",
         ["S-1-5-32-545"] = "Benutzer",
+        ["S-1-1-0"] = "Jeder",
+        ["S-1-5-4"] = "Interaktiv",
+        ["S-1-5-11"] = "Authentifizierte Benutzer",
     };
 
     /// <summary>The task XML with the rights cleaned up (see <see cref="Clean"/>), or null if it cannot be read.</summary>
@@ -38,45 +44,53 @@ public static class TaskRights
 
     /// <summary>
     /// Removes the security descriptor (it would let other accounts change the task) and every account except the
-    /// built-in ones a task runs as: without its account a task of LocalService would run as the importing admin.
+    /// built-in ones and the groups that every PC has: without its account a task of LocalService would run as the
+    /// importing admin. Windows reads an account in GroupId as well, so only groups may stay there.
     /// </summary>
     internal static void Clean(XDocument doc, ICollection<string>? rights)
     {
         doc.Descendants().Where(e => e.Name.LocalName == "SecurityDescriptor").Remove();
-        foreach (var user in doc.Descendants().Where(e => e.Name.LocalName == "UserId").ToList())
-        {
-            // No parent: went away with the element around it.
-            if (user.Parent is not { } parent)
-            {
-                continue;
-            }
-            var account = user.Value.Trim();
-            var runsAs = parent.Name.LocalName == "Principal";
-            if (runsAs && BuiltInSid(account) is { } sid)
-            {
-                user.Value = sid;
-                rights?.Add($"als {BuiltInAccounts[sid]}");
-                continue;
-            }
-            if (runsAs && IsServiceAccount(account))
-            {
-                rights?.Add($"als importierender Benutzer statt unter dem Dienstkonto „{Printable(account)}“");
-            }
-            user.Remove();
-        }
-        foreach (var group in OfPrincipal(doc, "GroupId"))
-        {
-            var id = group.Value.Trim();
-            rights?.Add($"für die Gruppe „{KnownGroups.GetValueOrDefault(id, Printable(id))}“");
-        }
-        if (OfPrincipal(doc, "RunLevel").Any(e => e.Value.Trim() != "LeastPrivilege"))
+        // First in the line: a made-up account name behind it cannot hide it.
+        if (doc.Descendants().Any(e => e.Name.LocalName == "RunLevel" && e.Value.Trim() != "LeastPrivilege"))
         {
             rights?.Add("mit höchsten Rechten");
         }
+        foreach (var element in doc.Descendants().Where(e => e.Name.LocalName is "UserId" or "GroupId").ToList())
+        {
+            // No parent: went away with the element around it.
+            if (element.Parent is not { } parent)
+            {
+                continue;
+            }
+            var account = element.Value.Trim();
+            var isGroup = element.Name.LocalName == "GroupId";
+            // Elsewhere, in a trigger, it names the user whose logon starts the task.
+            if (parent.Name.LocalName == "Principal")
+            {
+                if (!isGroup && BuiltInSid(account) is { } sid)
+                {
+                    element.Value = sid;
+                    rights?.Add($"als {BuiltInAccounts[sid]}");
+                    continue;
+                }
+                if (isGroup && (KnownGroups.ContainsKey(account) || BuiltInGroup().IsMatch(account)))
+                {
+                    element.Value = account;
+                    rights?.Add($"für die Gruppe „{KnownGroups.GetValueOrDefault(account, account)}“");
+                    continue;
+                }
+                if (account.Length > 0 && (isGroup || !IsUserSid(account)))
+                {
+                    rights?.Add($"als importierender Benutzer statt unter dem Konto „{Printable(account)}“");
+                }
+            }
+            element.Remove();
+        }
     }
 
-    private static IEnumerable<XElement> OfPrincipal(XDocument doc, string name) =>
-        doc.Descendants().Where(e => e.Name.LocalName == name && e.Parent?.Name.LocalName == "Principal");
+    /// <summary>BUILTIN\x: only groups, the same on every PC. Other spellings of a number (0x220) are none that Windows writes.</summary>
+    [GeneratedRegex(@"^S-1-5-32-[1-9][0-9]*\z")]
+    private static partial Regex BuiltInGroup();
 
     private static string? BuiltInSid(string account)
     {
@@ -90,15 +104,14 @@ public static class TaskRights
     }
 
     /// <summary>
-    /// Accounts of Windows and of services (NT SERVICE\x). Users of the source PC, its domain or Entra ID are the usual
-    /// case and not worth a line in the report.
+    /// A user of the source PC, its domain or Entra ID: the usual case and not worth a line in the report. Windows writes
+    /// them as SID; a name may be a built-in account in another language ("LOKALER DIENST") and is therefore reported.
     /// </summary>
-    private static bool IsServiceAccount(string account) =>
-        account.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)
-            ? !account.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) && !account.StartsWith("S-1-12-1-", StringComparison.OrdinalIgnoreCase)
-            : account.StartsWith("NT ", StringComparison.OrdinalIgnoreCase) || account.StartsWith("NT-", StringComparison.OrdinalIgnoreCase);
+    private static bool IsUserSid(string account) =>
+        account.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) || account.StartsWith("S-1-12-1-", StringComparison.OrdinalIgnoreCase);
 
-    private static string Printable(string text) => string.Concat(text.Where(c => !char.IsControl(c)));
+    private static string Printable(string text) =>
+        string.Concat(text.Where(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)));
 
     internal static XDocument? Parse(string taskXml)
     {

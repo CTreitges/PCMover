@@ -58,8 +58,6 @@ public sealed class TaskRightsTests
     [Theory]
     [InlineData("S-1-5-21-1-2-3-500")]
     [InlineData("S-1-12-1-1-2-3-4")]
-    [InlineData(@"OLDPC\Chris")]
-    [InlineData("Chris")]
     [InlineData("")]
     public void AUserOfTheSourcePcGoesWithoutANote(string account)
     {
@@ -70,29 +68,67 @@ public sealed class TaskRightsTests
         Assert.Equal("", rights);
     }
 
+    // Windows writes users as SID. A name may be a built-in account in the language of the source PC.
     [Theory]
+    [InlineData("LOKALER DIENST")]
+    [InlineData(@"AUTORITE NT\Système")]
+    [InlineData(@"OLDPC\Chris")]
+    [InlineData("S-1-5-0x12")]
     [InlineData(@"NT SERVICE\FooSvc")]
     [InlineData("S-1-5-80-1-2-3-4-5")]
     [InlineData(@"NT-AUTORITÄT\Lokaler Dienst")]
-    public void AServiceAccountThatGoesIsNamed(string account)
+    public void AnotherAccountThatGoesIsNamed(string account)
     {
         var (xml, rights) = Prepare(Xml($"<UserId>{account}</UserId>"));
 
         Assert.DoesNotContain("UserId", xml);
-        Assert.Equal($"als importierender Benutzer statt unter dem Dienstkonto „{account}“", rights);
+        Assert.Equal($"als importierender Benutzer statt unter dem Konto „{account}“", rights);
     }
 
     [Theory]
     [InlineData("<RunLevel>HighestAvailable</RunLevel>", "mit höchsten Rechten")]
     [InlineData("<GroupId>S-1-5-32-544</GroupId>", "für die Gruppe „Administratoren“")]
-    [InlineData("<GroupId>VORDEFINIERT\\Be\nnutzer</GroupId>", "für die Gruppe „VORDEFINIERT\\Benutzer“")]
-    [InlineData("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>", "als LocalSystem, mit höchsten Rechten")]
+    [InlineData("<GroupId>S-1-5-32-545</GroupId>", "für die Gruppe „Benutzer“")]
+    [InlineData("<GroupId>S-1-5-4</GroupId>", "für die Gruppe „Interaktiv“")]
+    [InlineData("<GroupId>S-1-5-11</GroupId>", "für die Gruppe „Authentifizierte Benutzer“")]
+    [InlineData("<GroupId>S-1-1-0</GroupId>", "für die Gruppe „Jeder“")]
+    [InlineData("<GroupId>S-1-5-32-555</GroupId>", "für die Gruppe „S-1-5-32-555“")]
+    [InlineData("<UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel>", "mit höchsten Rechten, als LocalSystem")]
     public void OtherRightsStayAndAreNamed(string principal, string expected)
     {
         var (xml, rights) = Prepare(Xml(principal));
 
         Assert.Contains(principal, xml.ReplaceLineEndings("\n"));
         Assert.Equal(expected, rights);
+    }
+
+    // Windows takes an account in GroupId as well: S-1-5-18 there is SYSTEM, not a group.
+    [Theory]
+    [InlineData("S-1-5-18")]
+    [InlineData("s-1-5-19")]
+    [InlineData("S-1-5-0x12")]
+    [InlineData("SYSTEM")]
+    [InlineData("SY")]
+    [InlineData("LOKALER DIENST")]
+    [InlineData(@"NT SERVICE\TrustedInstaller")]
+    [InlineData("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")]
+    [InlineData("S-1-5-21-1-2-3-500")]
+    [InlineData("S-1-5-32-0x220")]
+    public void AnAccountInsteadOfAGroupGoesAndIsNamed(string account)
+    {
+        var (xml, rights) = Prepare(Xml($"<GroupId>{account}</GroupId><RunLevel>HighestAvailable</RunLevel>"));
+
+        Assert.DoesNotContain("GroupId", xml);
+        Assert.Equal($"mit höchsten Rechten, als importierender Benutzer statt unter dem Konto „{account}“", rights);
+    }
+
+    // A made-up account must not turn the line in the report around or break it.
+    [Fact]
+    public void OnlyVisibleCharactersReachTheReport()
+    {
+        var (_, rights) = Prepare(Xml("<UserId>Foo\u202Eoof\u2028bar\nbaz</UserId>"));
+
+        Assert.Equal("als importierender Benutzer statt unter dem Konto „Foooofbarbaz“", rights);
     }
 
     [Fact]
