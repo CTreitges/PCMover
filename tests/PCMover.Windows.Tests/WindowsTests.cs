@@ -139,6 +139,17 @@ public class WindowsRootsTests
     }
 
     [Fact]
+    public void ProgramRegisteredUnderASecondNameOfAppDataGetsItsRealFolder()
+    {
+        // Windows keeps a junction in AppData\Local that leads back to it: "Application Data", on a German one
+        // "Anwendungsdaten". Reads only; without such a junction there is nothing to check.
+        var local = WindowsRoots.Resolve(KnownRoot.LocalAppData);
+        var secondNames = new DirectoryInfo(local).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0 })
+            .Where(d => d.Attributes.HasFlag(FileAttributes.ReparsePoint) && string.Equals(d.LinkTarget, local, StringComparison.OrdinalIgnoreCase));
+        Assert.All(secondNames, d => Assert.Equal((KnownRoot.LocalAppData, @"Programs\Foo", true), WindowsRoots.Split(Path.Combine(d.FullName, @"Programs\Foo"))));
+    }
+
+    [Fact]
     public void ProgramRegisteredUnderASecondFolderNameGetsItsRealFolder()
     {
         // Like C:\Programme\Foo on a German Windows. "Documents and Settings" (C:\Users) exists on every Windows, so

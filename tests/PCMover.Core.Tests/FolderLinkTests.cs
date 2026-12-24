@@ -4,6 +4,7 @@ using PCMover.Core.Jobs;
 using PCMover.Core.Logging;
 using PCMover.Core.Model;
 using PCMover.Core.Packaging;
+using PCMover.Core.Safety;
 
 namespace PCMover.Core.Tests;
 
@@ -246,6 +247,25 @@ public sealed class FolderLinkTests : IDisposable
         Assert.True(report.Ok, string.Join("; ", report.Errors));
         Assert.Contains("Ordner-Verknüpfung", Assert.Single(report.BlockedFiles), StringComparison.Ordinal);
         Assert.Contains(log, l => l.Contains($@" BLOCKED {root}\Anwendungsdaten\", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(@"Users\you\AppData\Local", "")]
+    [InlineData(@"Users\you", @"AppData\Local")]
+    public void SecondNameIsAlsoFoundWhenAppDataLiesOnAnotherDrive(string movedFolder, string belowIt)
+    {
+        // AppData\Local or the whole profile is a junction to another drive, and the second name gives the real place there.
+        var local = OnDrive(@"Users\you\AppData\Local");
+        var realLocal = Path.Combine([Dir("D"), .. belowIt.Split('\\')]);
+        MakeFolderLink(OnDrive(movedFolder), Dir("D"));
+        MakeFolderLink(Path.Combine(realLocal, "Anwendungsdaten"), realLocal);
+        MakeFolderLink(Path.Combine(realLocal, "Moved"), Dir("E"));
+        PackageFile Settings(string path) => new() { Root = KnownRoot.LocalAppData, TargetPath = path, Kind = FileKind.Settings };
+        string Resolve(KnownRoot root) => root == KnownRoot.LocalAppData ? local : EmptyPc.Resolve(root);
+
+        Assert.Contains("Ordner-Verknüpfung", PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Anwendungsdaten" }, Settings(@"Anwendungsdaten\Programs\app.exe"), Resolve), StringComparison.Ordinal);
+        // The folder the user moved further still works.
+        Assert.Null(PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Moved" }, Settings(@"Moved\a.dat"), Resolve));
     }
 
     [Fact]

@@ -33,11 +33,17 @@ public static class WindowsRoots
 
     /// <summary>
     /// Splits an absolute path into root and relative path; falls back to the system drive. A path under a second folder
-    /// name (German Windows: C:\Programme\Foo) counts as the folder it leads to, because the import refuses the second name.
+    /// name (German Windows: C:\Programme\Foo, AppData\Local\Anwendungsdaten\Foo) counts as the folder it leads to,
+    /// because the import refuses the second name.
     /// </summary>
     public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath)
     {
-        if ((BelowInstallRoot(absolutePath) ?? BelowInstallRoot(BehindFolderLink(absolutePath))) is { } found)
+        var named = BelowInstallRoot(absolutePath);
+        if (named is null || PackageRules.IsBehindSecondNameOfAppData(named.Value.Root, named.Value.Relative, Resolve))
+        {
+            named = BelowInstallRoot(BehindFolderLink(absolutePath)) ?? named;
+        }
+        if (named is { } found)
         {
             return (found.Root, found.Relative, true);
         }

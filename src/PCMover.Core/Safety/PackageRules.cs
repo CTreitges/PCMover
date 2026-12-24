@@ -96,7 +96,9 @@ public static class PackageRules
         {
             // The name in the link and, if that is a link again, the end of the chain.
             var targets = new[] { Directory.ResolveLinkTarget(link, returnFinalTarget: false), Directory.ResolveLinkTarget(link, returnFinalTarget: true) };
-            return targets.OfType<FileSystemInfo>().Any(t => SettingsRoots.Any(r => InOneAnother(resolveRoot(r), t.FullName))) ? link : null;
+            // AppData as this PC names it, and where it really lies if the user moved it or the profile to another drive.
+            var appDataFolders = SettingsRoots.Select(resolveRoot).SelectMany(folder => new[] { folder, PathGuard.RealFolder(folder) }).ToList();
+            return targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -104,6 +106,10 @@ public static class PackageRules
             return link;
         }
     }
+
+    /// <summary>Whether the path starts with a second name of AppData, so that an import would refuse it.</summary>
+    public static bool IsBehindSecondNameOfAppData(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot) =>
+        SettingsRoots.Contains(root) && SecondNameOfAppData(resolveRoot(root), relativeFolder, resolveRoot) is not null;
 
     private static bool InOneAnother(string folder, string other) =>
         PathGuard.RelativeIfBelow(folder, other) is not null || PathGuard.RelativeIfBelow(other, folder) is not null;

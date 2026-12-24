@@ -68,8 +68,8 @@ Registry nur unterhalb des Programms. Ein Installationsordner direkt auf `C:\` d
 Ordner-Verknüpfung (Junction) führen, sonst wird das Paket abgelehnt: Auf deutschem Windows ist `C:\Programme` nur
 ein zweiter Name für `C:\Program Files`. Dateien hinter einer Junction innerhalb dieses Ordners und Verknüpfungen
 hinter einer Junction in Startmenü oder Desktop werden ausgelassen und im Bericht als gesperrt genannt. Eigene
-Junctions unter AppData oder `C:\Program Files` funktionieren weiter, außer sie führen nach AppData zurück (auf deutschem
-Windows `AppData\Local\Anwendungsdaten`). Schlüssel wie `…\Run`, `Winlogon` oder Image
+Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Ausnahme: Führt der oberste Ordner unter AppData
+nach AppData zurück (auf deutschem Windows `AppData\Local\Anwendungsdaten`), gilt er als gesperrt. Schlüssel wie `…\Run`, `Winlogon` oder Image
 File Execution Options werden
 gesperrt und im Bericht genannt. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht ins
 Startmenü; über Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`), und nur dorthin. Dokumente

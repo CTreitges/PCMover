@@ -136,6 +136,23 @@ public static partial class PathGuard
         return null;
     }
 
+    /// <summary>The folder with every link on the way to it resolved; parts that do not exist stay as they are.</summary>
+    internal static string RealFolder(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        var real = Path.GetPathRoot(full)!;
+        foreach (var segment in full[real.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            real = Path.Combine(real, segment);
+            if (new DirectoryInfo(real) is { Exists: true } info && info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                && info.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+            {
+                real = target.FullName;
+            }
+        }
+        return real;
+    }
+
     // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.
     [GeneratedRegex(@"~\d", RegexOptions.CultureInvariant)]
     private static partial Regex ShortName();
