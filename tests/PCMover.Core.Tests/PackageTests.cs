@@ -89,6 +89,9 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.SystemDrive, "ProgramData")]
     [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
     // Folders many programs share: Windows and Office start files from some of them, and winget.exe is looked up there.
+    [InlineData(KnownRoot.ProgramFiles, "WindowsPowerShell")]
+    [InlineData(KnownRoot.ProgramFiles, @"windowspowershell/Modules\Foo")]
+    [InlineData(KnownRoot.ProgramFilesX86, @"WindowsPowerShell\Modules\Foo")]
     [InlineData(KnownRoot.LocalAppData, @"Microsoft\WindowsApps")]
     [InlineData(KnownRoot.LocalAppData, "microsoft/OneDrive")]
     [InlineData(KnownRoot.LocalAppData, "Microsoft")]
@@ -104,6 +107,21 @@ public sealed class PackageTests : IDisposable
     public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
         Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
+    // Windows would read "a;\Tools" as two folders and fill in %PUBLIC%.
+    [Theory]
+    [InlineData("Foo", "bin", true)]
+    [InlineData("Foo", "", true)]
+    [InlineData("Foo", @"a;\Tools", false)]
+    [InlineData("Foo", "%PUBLIC%", false)]
+    [InlineData("Foo;x", "bin", false)]
+    [InlineData("Foo", @"..\bin", false)]
+    public async Task APathEntryNamesOneFolder(string installFolder, string entry, bool allowed)
+    {
+        var manifest = new PackageManifest { ProgramName = "Foo", InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = installFolder, PathEntries = [new PathEntry { RelativeToInstall = entry }] };
+        var report = await PackageVerifier.VerifyAsync(Path.GetTempPath(), manifest, EmptyPc.Resolve, null, CancellationToken.None);
+        Assert.Equal(allowed, report.Ok);
+    }
+
     [Theory]
     [InlineData(KnownRoot.LocalAppData, @"Programs\Microsoft VS Code")]
     [InlineData(KnownRoot.LocalAppData, "Discord")]
@@ -112,6 +130,8 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.RoamingAppData, "Spotify")]
     [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages\Gitleaks.Gitleaks_Microsoft.Winget.Source_8wekyb3d8bbwe")]
     [InlineData(KnownRoot.ProgramFiles, @"Microsoft\Edge")]
+    [InlineData(KnownRoot.ProgramFiles, @"PowerShell\7")]
+    [InlineData(KnownRoot.ProgramFiles, "WindowsPowerShellTools")]
     public void InstallFoldersOfRealProgramsAreAllowed(KnownRoot root, string relative) =>
         Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 

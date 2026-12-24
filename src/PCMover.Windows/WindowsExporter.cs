@@ -113,7 +113,7 @@ public sealed class WindowsExporter
         foreach (var child in SourceFiles.FoldersIn(root))
         {
             var name = Path.GetFileName(child);
-            if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsDocumentsFolder(name))
+            if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsPowerShellFolder(name))
             {
                 continue;
             }
@@ -200,9 +200,14 @@ public sealed class WindowsExporter
             foreach (var entry in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var relative = PathGuard.RelativeIfBelow(install, Environment.ExpandEnvironmentVariables(entry.Trim('"')));
-                if (relative is not null && manifest.PathEntries.All(p => p.RelativeToInstall != relative || p.Scope != scope))
+                if (relative is null || manifest.PathEntries.Any(p => p.RelativeToInstall == relative && p.Scope == scope))
                 {
-                    manifest.PathEntries.Add(new PathEntry { Scope = scope, RelativeToInstall = relative.Replace('/', '\\') });
+                    continue;
+                }
+                var packed = new PathEntry { Scope = scope, RelativeToInstall = relative.Replace('/', '\\') };
+                if (PackageRules.CheckPathEntry(manifest, packed) is null)
+                {
+                    manifest.PathEntries.Add(packed);
                 }
             }
         }
