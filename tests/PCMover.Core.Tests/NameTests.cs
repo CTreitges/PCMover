@@ -14,6 +14,12 @@ public class ProgramKeywordsTests
     // A number at the start is part of the name, not a version.
     [InlineData("7-Zip 24.08 (x64)", "7-Zip")]
     [InlineData("7-Zip", "7-Zip")]
+    // The numbers of "x64" and "x86" are no version, neither are those at the end of a word.
+    [InlineData("Foo Bar 7-x64", "Foo Bar")]
+    [InlineData("Foo Bar 2.16.44.0 x64", "FooBar")]
+    [InlineData("Foo Bar x86 1.2", "Foo Bar")]
+    [InlineData("Foo Bar arm64", "Foo Bar")]
+    [InlineData("Foo10 Version 2.1.0", "Foo10")]
     [InlineData("4K Video Downloader+", "4K Video Downloader+")]
     [InlineData("360 Total Security 11.0", "360 Total Security")]
     [InlineData("3uTools(x64) 3.10", "3uTools")]
@@ -32,6 +38,11 @@ public class ProgramKeywordsTests
     [Theory]
     [InlineData("Microsoft Visual C++ 2015-2022 Redistributable (x64)", "Microsoft")]
     [InlineData("VLC media player", "VideoLAN")]
+    [InlineData("Foo10 Version 2.1.0", "Foo1")]
+    [InlineData("Foo Bar x64", "Foo Bar x6")]
+    // Without "x64" only a vendor or a general word is left.
+    [InlineData("Microsoft x64", "Microsoft")]
+    [InlineData("Runtime x64 14.51", "Runtime")]
     [InlineData("Notepad++ (64-bit x64)", "Notepad")]
     [InlineData("7-Zip 24.08 (x64)", "Zip")]
     // A first word of digits only names no program.
@@ -73,6 +84,14 @@ public class ProgramKeywordsTests
         Assert.True(keywords.MentionedIn("VLC media player.lnk"));
         Assert.False(keywords.MentionedIn("Notepad++.lnk"));
     }
+
+    [Theory]
+    [InlineData("PowerShell 7-x64", "PowerShell 7 (x64).lnk", true)]
+    [InlineData("PowerShell 7-x64", "Windows PowerShell.lnk", false)]
+    [InlineData("PowerShell 7-x64", "Developer PowerShell for VS.lnk", false)]
+    [InlineData("VLC media player", "Start VLC media player.lnk", true)]
+    public void ANameOfOneWordMustStandAtTheStart(string program, string shortcut, bool mentioned) =>
+        Assert.Equal(mentioned, ProgramKeywords.From(program).MentionedIn(shortcut));
 
     [Fact]
     public void SharedFirstWordIsNoMention()

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using PCMover.Core.Model;
 using PCMover.Core.Rating;
@@ -6,7 +7,7 @@ using PCMover.Core.Safety;
 namespace PCMover.Windows;
 
 /// <summary>Finds installed programs in the uninstall registry keys (64-bit, 32-bit, current user).</summary>
-public static class ProgramScanner
+public static partial class ProgramScanner
 {
     private const string UninstallPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -142,7 +143,7 @@ public static class ProgramScanner
     internal static string? GuessByName(string displayName)
     {
         var keywords = ProgramKeywords.From(displayName);
-        foreach (var root in new[] { KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86 })
+        foreach (var root in RootsFor(displayName))
         {
             foreach (var name in keywords.FullNames)
             {
@@ -155,6 +156,13 @@ public static class ProgramScanner
         }
         return null;
     }
+
+    /// <summary>A name with "x86" does not take the folder of the 64-bit edition beside it ("PowerShell 7-x86").</summary>
+    internal static KnownRoot[] RootsFor(string displayName) =>
+        X86().IsMatch(displayName) ? [KnownRoot.ProgramFilesX86] : [KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86];
+
+    [GeneratedRegex(@"\b(x86|32-bit)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex X86();
 
     /// <summary>Finds a program by name or winget ID, e.g. to see whether an import target is installed already.</summary>
     public static ProgramInfo? Find(IEnumerable<ProgramInfo> programs, string name, string? wingetId) =>

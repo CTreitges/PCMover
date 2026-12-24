@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using PCMover.Core.Model;
+using PCMover.Core.Packaging;
 using PCMover.Core.Safety;
 
 namespace PCMover.Windows;
@@ -35,10 +36,11 @@ public static class ShellItems
                     {
                         try
                         {
-                            string target = shell.CreateShortcut(link).TargetPath;
+                            // Reading it would download it.
+                            string target = SourceFiles.IsOnlyInCloud(link) ? "" : shell.CreateShortcut(link).TargetPath;
                             match = target.Length > 0 && PathGuard.RelativeIfBelow(installLocation, target) is not null;
                         }
-                        catch (COMException)
+                        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException)
                         {
                             // Broken shortcut.
                         }

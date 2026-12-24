@@ -143,7 +143,7 @@ public static partial class PathGuard
     /// in its tag, which stands in the entry of the parent folder: it can be read even if the link itself may not. If the
     /// tag is not there either, the folder counts as a link.
     /// </summary>
-    private static bool StandsForAnotherPlace(string reparsePoint)
+    internal static bool StandsForAnotherPlace(string reparsePoint)
     {
         if (!OperatingSystem.IsWindows())
         {
