@@ -63,8 +63,9 @@ public sealed class ProgramPlacesTests : IDisposable
     [InlineData(@"Program Files\Moved\svc.exe", "Open")]
     [InlineData(@"Tools\Back\svc.exe", "Open")]
     [InlineData(@"Program Files\Foo\svc.exe", "Protected")]
-    // The end of a circle cannot be told.
-    [InlineData(@"Program Files\Circle1\svc.exe", "UserProfile")]
+    // The end of a circle cannot be told, nor that of a junction that names its drive without a letter.
+    [InlineData(@"Program Files\Circle1\svc.exe", "Unknown")]
+    [InlineData(@"Program Files\Volume\svc.exe", "Unknown")]
     public void AJunctionDoesNotHideThePlace(string file, string place)
     {
         foreach (var folder in new[] { @"Users\me\App", @"Program Files\Foo", "Tools" })
@@ -79,6 +80,10 @@ public sealed class ProgramPlacesTests : IDisposable
         MakeJunction(@"Tools\Back", @"Program Files\Foo");
         MakeJunction(@"Program Files\Circle1", @"Program Files\Circle2");
         MakeJunction(@"Program Files\Circle2", @"Program Files\Circle1");
+        var drive = Path.GetPathRoot(_work.FullName)!;
+        var volume = new StringBuilder(60);
+        Assert.True(GetVolumeNameForVolumeMountPoint(drive, volume, volume.Capacity));
+        MakeJunction(@"Program Files\Volume", volume + OnDrive(@"Users\me\App")[drive.Length..]);
 
         Assert.Equal(place, ProgramPlaces.Of(OnDrive(file), [OnDrive("Users")], [OnDrive("Program Files")]).ToString());
     }
@@ -180,6 +185,10 @@ public sealed class ProgramPlacesTests : IDisposable
         Assert.Equal(0, mklink.ExitCode);
         _links.Add(OnDrive(link));
     }
+
+    [DllImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, StringBuilder volumeName, int size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetShortPathNameW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetShortPathName(string path, StringBuilder shortPath, int size);

@@ -58,15 +58,16 @@ public class RatingTests
 
     // The import refuses the folder, so only winget can bring the program (OneDrive below AppData\Local\Microsoft).
     [Fact]
-    public void ProgramInASharedFolderNeedsWinget()
+    public void ProgramInAFolderTheImportRefusesNeedsWinget()
     {
-        var (withWinget, note) = PortabilityRater.Rate(Program(p => p.InstallLocationShared = true));
-        var (without, reasons) = PortabilityRater.Rate(Program(p => { p.InstallLocationShared = true; p.WingetId = null; }));
+        const string problem = "Installationsordner „X“ liegt falsch";
+        var (withWinget, note) = PortabilityRater.Rate(Program(p => p.InstallFolderProblem = problem));
+        var (without, reasons) = PortabilityRater.Rate(Program(p => { p.InstallFolderProblem = problem; p.WingetId = null; }));
 
         Assert.Equal(Portability.Yellow, withWinget);
-        Assert.Contains(note, r => r.Contains("winget installiert", StringComparison.Ordinal));
+        Assert.Contains(note, r => r.StartsWith(problem, StringComparison.Ordinal) && r.Contains("winget installiert", StringComparison.Ordinal));
         Assert.Equal(Portability.Red, without);
-        Assert.Contains(reasons, r => r.Contains("viele Programme teilen", StringComparison.Ordinal));
+        Assert.Contains(reasons, r => r.StartsWith(problem, StringComparison.Ordinal));
     }
 
     [Fact]

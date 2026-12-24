@@ -126,7 +126,7 @@ public static class ProgramScanner
             {
                 var (root, relative, known) = WindowsRoots.Split(program.InstallLocation);
                 program.InstallLocationKnownRoot = known;
-                program.InstallLocationShared = PackageRules.IsSharedInstallFolder(root, relative);
+                program.InstallFolderProblem = PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, WindowsRoots.Resolve);
                 var own = services.Where(s => PathGuard.RelativeIfBelow(program.InstallLocation, s.Executable) is not null).ToList();
                 program.ServiceCount = own.Count;
                 program.DriverServiceCount = own.Count(s => ServiceScanner.IsDriver(s.Type));

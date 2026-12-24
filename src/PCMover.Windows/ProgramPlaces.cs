@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using PCMover.Core.Model;
 using PCMover.Core.Safety;
@@ -13,14 +12,25 @@ internal static class ProgramPlaces
 {
     internal enum Place
     {
-        /// <summary>Windows, Program Files, ProgramData: only an admin changes programs there.</summary>
+        /// <summary>Windows, Program Files, ProgramData: only an admin replaces the programs there.</summary>
         Protected,
 
         /// <summary>Any other folder. Below C:\ and on other drives new folders let every user change files.</summary>
         Open,
 
         UserProfile,
+
+        /// <summary>A junction on the way does not say where it leads.</summary>
+        Unknown,
     }
+
+    /// <summary>Why a service or a task with a system account must not start from there; null if it may.</summary>
+    internal static string? Refusal(Place place) => place switch
+    {
+        Place.UserProfile => "weil das Programm im Benutzerprofil liegt: Ohne Administratorrechte ließe es sich austauschen und liefe dann unter einem Systemkonto",
+        Place.Unknown => "weil sich nicht feststellen lässt, in welchem Ordner das Programm wirklich liegt (Ordner-Verknüpfung)",
+        _ => null,
+    };
 
     /// <summary>The place of a file that a service or a task starts, by every name the way to it has.</summary>
     internal static Place Of(string file) => Of(file, Profiles.Value, ProtectedFolders.Value);
@@ -45,19 +55,25 @@ internal static class ProgramPlaces
                 }
                 if (PathGuard.FollowFirstLink(path) is not { } next)
                 {
-                    return place;
+                    var drive = Path.GetPathRoot(path)!;
+                    return PathGuard.FindFolderLink(drive, path[drive.Length..]) is null ? place : Place.Unknown;
                 }
-                path = LongPath(next);
+                if (next.Contains(@"\Volume{", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A drive without a letter; .NET drops the \\?\ in front and would look in the current folder.
+                    return Place.Unknown;
+                }
+                path = next;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             // Where it leads cannot be told, see below.
         }
-        return Place.UserProfile;
+        return Place.Unknown;
     }
 
-    /// <summary>Variables filled in, no \\?\ in front, long names. A name without a folder is looked up in System32 first.</summary>
+    /// <summary>Variables filled in, no \\?\ in front, long names instead of PROGRA~1 (GetFullPath). A name without a folder is looked up in System32 first.</summary>
     private static string AsWindowsReadsIt(string file)
     {
         var path = Environment.ExpandEnvironmentVariables(file);
@@ -65,22 +81,7 @@ internal static class ProgramPlaces
         {
             path = path[4..];
         }
-        return LongPath(Path.GetFullPath(path, Environment.SystemDirectory));
-    }
-
-    /// <summary>PROGRA~1 becomes Program Files. Parts that do not exist have no short name and stay as they are.</summary>
-    private static string LongPath(string path)
-    {
-        for (var existing = path; existing is not null; existing = Path.GetDirectoryName(existing))
-        {
-            var buffer = new char[32768];
-            var length = GetLongPathName(existing, buffer, buffer.Length);
-            if (length > 0 && length < buffer.Length)
-            {
-                return new string(buffer, 0, length) + path[existing.Length..];
-            }
-        }
-        return path;
+        return Path.GetFullPath(path, Environment.SystemDirectory);
     }
 
     private static readonly Lazy<IReadOnlyCollection<string>> Profiles = new(() =>
@@ -121,8 +122,4 @@ internal static class ProgramPlaces
         }
         return result;
     }
-
-    // Context7: /websites/learn_microsoft_en-us_windows_win32 - GetLongPathNameW: 0 = no such file, otherwise the length.
-    [DllImport("kernel32.dll", EntryPoint = "GetLongPathNameW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern int GetLongPathName(string path, [Out] char[] longPath, int size);
 }

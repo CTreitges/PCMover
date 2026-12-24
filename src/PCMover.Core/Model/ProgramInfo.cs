@@ -19,8 +19,8 @@ public sealed class ProgramInfo
     public bool InstallLocationExists { get; set; }
     public bool InstallLocationKnownRoot { get; set; }
 
-    /// <summary>The install folder lies in a folder of AppData many programs share; the import refuses it.</summary>
-    public bool InstallLocationShared { get; set; }
+    /// <summary>Why the import would refuse the install folder (PackageRules.CheckInstallFolder); null if it takes it.</summary>
+    public string? InstallFolderProblem { get; set; }
 
     public int ServiceCount { get; set; }
     public int DriverServiceCount { get; set; }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -105,7 +104,7 @@ public static partial class TaskRights
         stays.ForEach(rights.Add);
         if (goes.Count > 0)
         {
-            rights.Add($"{(stays.Count > 0 ? "ohne das" : "als importierender Benutzer statt unter dem")} Konto „{Printable(string.Join(", ", goes))}“");
+            rights.Add($"{(stays.Count > 0 ? "ohne das" : "als importierender Benutzer statt unter dem")} Konto „{ReportText.Printable(string.Join(", ", goes))}“");
         }
     }
 
@@ -130,13 +129,6 @@ public static partial class TaskRights
     /// </summary>
     private static bool IsUserSid(string account) =>
         account.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) || account.StartsWith("S-1-12-1-", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Only visible characters, and not more than a line can show (the longest SID of a service has 62).</summary>
-    private static string Printable(string text)
-    {
-        var visible = string.Concat(text.Where(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)));
-        return visible.Length > 80 ? visible[..80] + "…" : visible;
-    }
 
     internal static XDocument? Parse(string taskXml)
     {

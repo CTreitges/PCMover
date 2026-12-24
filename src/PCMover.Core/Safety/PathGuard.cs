@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace PCMover.Core.Safety;
@@ -123,7 +124,7 @@ public static partial class PathGuard
             folder = Path.Combine(folder, segment);
             try
             {
-                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) && new DirectoryInfo(folder).LinkTarget is not null)
+                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) && StandsForAnotherPlace(folder))
                 {
                     return folder;
                 }
@@ -136,6 +137,54 @@ public static partial class PathGuard
         }
         return null;
     }
+
+    /// <summary>
+    /// Whether a reparse point is a second name for another place (junction, symbolic link, mounted drive). Windows says so
+    /// in its tag, which stands in the entry of the parent folder: it can be read even if the link itself may not. If the
+    /// tag is not there either, the folder counts as a link.
+    /// </summary>
+    private static bool StandsForAnotherPlace(string reparsePoint)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+        // Context7: /websites/learn_microsoft_en-us_windows_win32 - WIN32_FIND_DATAW.dwReserved0, IsReparseTagNameSurrogate.
+        var search = FindFirstFile(Path.TrimEndingDirectorySeparator(reparsePoint), out var entry);
+        if (search == InvalidHandle)
+        {
+            return true;
+        }
+        FindClose(search);
+        return (entry.ReparseTag & 0x20000000) != 0;
+    }
+
+    private const nint InvalidHandle = -1;
+
+    // Pack: Windows stores the times as two 32-bit halves, so nothing is padded in front of them.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+    private struct FindData
+    {
+        public uint Attributes;
+        public long Created;
+        public long Accessed;
+        public long Written;
+        public uint SizeHigh;
+        public uint SizeLow;
+        public uint ReparseTag;
+        public uint Reserved;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+        public string ShortName;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "FindFirstFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint FindFirstFile(string path, out FindData entry);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindClose(nint search);
 
     /// <summary>More links than on any way that leads somewhere; junctions can also lead in a circle.</summary>
     public const int MaxLinks = 32;

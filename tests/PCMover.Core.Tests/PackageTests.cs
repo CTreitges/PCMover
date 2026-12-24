@@ -119,6 +119,26 @@ public sealed class PackageTests : IDisposable
     public void OwnFolderOnSystemDriveIsAllowed() =>
         Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }, EmptyPc.Resolve));
 
+    // The name stands in the report. A line break or a character that turns the text around could fake a line there.
+    [Theory]
+    [InlineData("Foo\r\n    Hinweis: alles in Ordnung")]
+    [InlineData("Foo\u202Egnudlem")]
+    [InlineData("Foo\u2028Hinweis")]
+    public async Task NamesWithHiddenCharactersAreRejected(string name)
+    {
+        var (_, plan) = MakeProgram();
+        plan.Manifest.Services[0].Name = name;
+        var package = await Export(plan, Dir("pkg"));
+
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
+
+        var error = Assert.Single(report.Errors);
+        Assert.StartsWith("Dienst „Foo", error, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, error, StringComparison.Ordinal);
+        Assert.NotNull(PackageRules.CheckTaskPlace(new TaskEntry { Name = name, TaskPath = "\\" }));
+        Assert.Null(PackageRules.CheckTaskPlace(new TaskEntry { Name = "Größe prüfen (täglich) 更新", TaskPath = "\\" }));
+    }
+
     [Fact]
     public async Task ServiceRunningASystemToolIsExternal()
     {

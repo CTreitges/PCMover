@@ -143,6 +143,11 @@ public static class PackageVerifier
         var serviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var service in manifest.Services)
         {
+            if (ReportText.HasHidden(service.Name))
+            {
+                errors.Add($"Dienst „{ReportText.Printable(service.Name)}“: ungültiges Zeichen im Namen");
+                continue;
+            }
             // As with the files above: the log keeps one line per service, so it would name the first entry only.
             if (!serviceNames.Add(service.Name))
             {

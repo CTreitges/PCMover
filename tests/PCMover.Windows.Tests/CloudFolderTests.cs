@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using PCMover.Core.Model;
@@ -26,6 +27,38 @@ public sealed class CloudFolderTests : IDisposable
         Assert.Null(PathGuard.FindFolderLink(_documents.FullName, "TestApp"));
         Assert.Null(PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Test App" },
             new PackageFile { Root = KnownRoot.Documents, TargetPath = @"TestApp\notes.txt", Kind = FileKind.Document }, _ => _documents.FullName));
+    }
+
+    [Fact]
+    public void AJunctionNobodyMayReadIsStillALink()
+    {
+        // Where it leads cannot be read then, so it must not pass for a plain folder.
+        var link = Path.Combine(_documents.FullName, "TestApp");
+        Run("cmd.exe", $"/d /c mklink /J \"{link}\" \"{Directory.CreateDirectory(Path.Combine(_documents.FullName, "elsewhere")).FullName}\"");
+        Run("icacls.exe", $"\"{link}\" /L /deny *S-1-1-0:(S)");
+        try
+        {
+            string? Blocked(KnownRoot root, FileKind kind) => PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Test App" },
+                new PackageFile { Root = root, TargetPath = @"TestApp\a.dat", Kind = kind }, _ => _documents.FullName);
+
+            Assert.Equal(link, PathGuard.FindFolderLink(_documents.FullName, "TestApp"));
+            Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.Documents, FileKind.Document), StringComparison.Ordinal);
+            Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.LocalAppData, FileKind.Settings), StringComparison.Ordinal);
+            Assert.Equal("Unknown", ProgramPlaces.Of(Path.Combine(link, "svc.exe"), [], [_documents.FullName]).ToString());
+        }
+        finally
+        {
+            Run("icacls.exe", $"\"{link}\" /L /remove:d *S-1-1-0");
+            Directory.Delete(link);
+        }
+    }
+
+    private static void Run(string tool, string arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo(tool, arguments) { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
     }
 
     // REPARSE_GUID_DATA_BUFFER without data: tag, length, reserved, GUID. The tag is none of Microsoft's (bit 31 clear)

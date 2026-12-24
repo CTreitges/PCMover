@@ -39,6 +39,10 @@ public static class PackageRules
     /// <summary>The user's Start Menu as seen from RoamingAppData: a second way to the folder of the root StartMenu.</summary>
     private const string StartMenuBelowRoamingAppData = @"Microsoft\Windows\Start Menu";
 
+    /// <summary>
+    /// Why the import refuses the install folder and with it the whole package; null if it takes it. The export asks as
+    /// well and packs no folder that would be refused.
+    /// </summary>
     public static string? CheckInstallFolder(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
     {
         if (manifest.InstallRoot is not { } root)
@@ -63,6 +67,10 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt in einem geschützten Systemordner";
         }
+        if (manifest.InstallRoot == KnownRoot.SystemDrive && OverlapsAnotherRoot(PathGuard.Resolve(resolveRoot(KnownRoot.SystemDrive), relative), resolveRoot))
+        {
+            return $"Installationsordner „{relative}“ liegt in einem Ordner mit eigenen Regeln (Dokumente, Desktop, AppData) oder umschließt ihn";
+        }
         // Neither inside the Start Menu nor around it: program files count as "inside the install folder".
         if (manifest.InstallRoot == KnownRoot.RoamingAppData
             && (WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null || WinPath.RelativeIfBelow(relative, StartMenuBelowRoamingAppData) is not null))
@@ -77,11 +85,31 @@ public static class PackageRules
     }
 
     /// <summary>
+    /// Users move Documents, the desktop or AppData to folders like C:\Daten. As an install folder on the system drive such
+    /// a place would escape the rules that hold below its own root.
+    /// </summary>
+    private static bool OverlapsAnotherRoot(string folder, Func<KnownRoot, string> resolveRoot) =>
+        Enum.GetValues<KnownRoot>().Where(root => root != KnownRoot.SystemDrive).Select(resolveRoot).Where(other => other.Length > 0)
+            .Any(other => InOneAnother(other, folder) || InOneAnother(RealFolderOrName(other), folder));
+
+    private static string RealFolderOrName(string folder)
+    {
+        try
+        {
+            return PathGuard.RealFolder(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return folder;
+        }
+    }
+
+    /// <summary>
     /// A folder of AppData many programs share is no install folder: Windows and Office start files from some of them
     /// (WindowsApps, XLSTART). Two of them hold a folder for each program, which is fine: Programs (installs per user)
-    /// and the portable programs of winget. The export asks as well, so that it packs no folder the import refuses.
+    /// and the portable programs of winget.
     /// </summary>
-    public static bool IsSharedInstallFolder(KnownRoot root, string relativeFolder)
+    private static bool IsSharedInstallFolder(KnownRoot root, string relativeFolder)
     {
         if (root is not (KnownRoot.LocalAppData or KnownRoot.RoamingAppData))
         {
@@ -121,7 +149,8 @@ public static class PackageRules
             // AppData as this PC names it, and where it really lies if the user moved it or the profile to another drive.
             // A redirected folder Windows cannot reach has no path.
             var appDataFolders = SettingsRoots.Select(resolveRoot).Where(folder => folder.Length > 0).SelectMany(folder => new[] { folder, RealAppDataFolders.GetOrAdd(folder, PathGuard.RealFolder) }).ToList();
-            return targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
+            // No target: the junction may not be read, so where it leads cannot be told either.
+            return targets.All(t => t is null) || targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -322,9 +351,9 @@ public static class PackageRules
         {
             return $"Aufgabenordner „{task.TaskPath}“ gehört Windows";
         }
-        if (task.Name.Length == 0 || task.Name.IndexOfAny(['\\', '/', '"', '<', '>', '|', ':', '*', '?']) >= 0 || task.Name.Trim() != task.Name)
+        if (task.Name.Length == 0 || task.Name.IndexOfAny(['\\', '/', '"', '<', '>', '|', ':', '*', '?']) >= 0 || task.Name.Trim() != task.Name || ReportText.HasHidden(task.Name))
         {
-            return $"Aufgabenname „{task.Name}“ ist ungültig";
+            return $"Aufgabenname „{ReportText.Printable(task.Name)}“ ist ungültig";
         }
         return null;
     }

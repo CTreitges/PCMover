@@ -115,6 +115,12 @@ public static class WindowsImporter
             }
         }
 
+        if (!installedByWinget && FileRestorer.IncludesProgramFiles(choice) && manifest.WingetId is not null && manifest.InstallRoot is null)
+        {
+            // Without winget: the export leaves out a folder the import refuses, so only the settings are in the package.
+            notes.Add("Programm nicht installiert: Es steckt nicht im Paket, nur winget kann es installieren. Bitte winget einschalten oder das Programm selbst installieren");
+        }
+
         context.Phase("Dateien kopieren");
         var (restored, backedUp) = await FileRestorer.RestoreAsync(packageDirectory, manifest, WindowsRoots.Resolve, choice,
             Path.Combine(backupDirectory, "files"), context, log, installedByWinget).ConfigureAwait(false);
@@ -291,8 +297,7 @@ public static class WindowsImporter
     private static Task<ProcessResult> RunServiceControl(string[] arguments, CancellationToken token) =>
         ProcessRunner.RunAsync(SystemTools.ServiceControl, arguments, token, TimeSpan.FromMinutes(1));
 
-    /// <summary>Ends of a line in the report; the name from the package stands behind them, so it cannot hide them.</summary>
-    private const string FromUserProfile = "weil das Programm im Benutzerprofil liegt: Ohne Administratorrechte ließe es sich austauschen und liefe dann unter einem Systemkonto";
+    // In a line of the report the name from the package stands behind the reason, so it cannot hide it.
     private const string FromOpenFolder = "unter einem Systemkonto aus einem Ordner außerhalb von „Programme“, in dem meist jeder Benutzer Dateien ändern kann";
 
     /// <param name="serviceControl">Runs sc.exe; tests look at the calls instead of creating services.</param>
@@ -323,10 +328,10 @@ public static class WindowsImporter
             }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
             var place = ProgramPlaces.Of(exe);
-            if (place == ProgramPlaces.Place.UserProfile)
+            if (ProgramPlaces.Refusal(place) is { } refusal)
             {
-                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "Programm liegt im Benutzerprofil");
-                notes.Add($"Dienst nicht angelegt, {FromUserProfile}: {service.Name}");
+                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", refusal);
+                notes.Add($"Dienst nicht angelegt, {refusal}: {service.Name}");
                 continue;
             }
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
@@ -381,10 +386,10 @@ public static class WindowsImporter
                 ?? TaskRights.Prepare(checkedXml, rights);
             // Empty for a task that runs as a user: it gets no rights the owner of the folder does not have.
             var places = xml is null ? [] : TaskRights.SystemCommands(xml).Select(ProgramPlaces.Of).ToList();
-            if (places.Contains(ProgramPlaces.Place.UserProfile))
+            if (places.Select(ProgramPlaces.Refusal).FirstOrDefault(r => r is not null) is { } refusal)
             {
-                log.Write(LogEvent.Blocked, PackageVerifier.Report.TaskLabel(task), "Programm liegt im Benutzerprofil");
-                notes.Add($"Aufgabe nicht angelegt, {FromUserProfile}: {task.Name}");
+                log.Write(LogEvent.Blocked, PackageVerifier.Report.TaskLabel(task), refusal);
+                notes.Add($"Aufgabe nicht angelegt, {refusal}: {task.Name}");
                 continue;
             }
             var problem = xml is null
