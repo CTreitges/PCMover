@@ -197,9 +197,9 @@ internal static class Program
                     : $"ABGELEHNT {manifest.ProgramName}: {string.Join("; ", report.Errors)}");
                 failed += report.Ok ? 0 : 1;
             }
-            // IOException, UnauthorizedAccessException: the check also looks at folders of this PC, and some only an
-            // admin may see. One such package must not keep the others from being checked.
-            catch (Exception ex) when (ex is InvalidDataException or LegacyPackageException or IncompletePackageException or JsonException or IOException or UnauthorizedAccessException)
+            // Whatever is wrong with one package (or with a folder of this PC only an admin may see), it must not keep
+            // the others from being checked.
+            catch (Exception ex)
             {
                 Console.WriteLine($"ABGELEHNT {package.Name}: {ex.Message}");
                 failed++;

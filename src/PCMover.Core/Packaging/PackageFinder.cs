@@ -46,7 +46,8 @@ public static class PackageFinder
                 }
             }
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        // InvalidOperationException: text that is no valid Unicode.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             // Broken manifest: the load or the import reports it.
         }
