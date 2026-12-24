@@ -203,14 +203,17 @@ internal sealed class ImportPanel : UserControl
         SetInputs(enabled: false);
         _report.Clear();
         using var run = new CancellationTokenSource();
+        // One wrap for both questions, so that only one dialog is open. A question whose turn comes after the cancel is not
+        // asked (also not one already sent to the UI thread).
+        var ask = SerialPrompt.Wrap<(PackageManifest Manifest, OccupiedFolder? Occupied), ConflictChoice>(question => this.OnUiAsync(() =>
+        {
+            run.Token.ThrowIfCancellationRequested();
+            return AskConflict(question.Manifest, question.Occupied);
+        }), () => run.Token);
         var options = new ImportOptions
         {
-            // A question whose turn comes after the cancel is not asked (also not one already sent to the UI thread).
-            ResolveConflict = SerialPrompt.Wrap<PackageManifest, ConflictChoice>(m => this.OnUiAsync(() =>
-            {
-                run.Token.ThrowIfCancellationRequested();
-                return AskConflict(m);
-            }), () => run.Token),
+            ResolveConflict = manifest => ask((manifest, null)),
+            ResolveOccupiedFolder = (manifest, occupied) => ask((manifest, occupied)),
             UseWinget = _winget.Checked,
             FallbackToCopy = _fallback.Checked,
             AllowExternalCommands = _external.Checked,
@@ -221,7 +224,7 @@ internal sealed class ImportPanel : UserControl
         try
         {
             var queue = new JobQueue<string>(JobQueue<int>.DefaultParallelism);
-            var items = await Task.Run(() => selected.Select(r => new JobItem<string>(r.Manifest!.ProgramName, PackageFinder.Size(r.Found.Folder), r.Found.Folder)).ToList());
+            var items = await Task.Run(() => JobNames.MakeUnique([.. selected.Select(r => new JobItem<string>(r.Manifest!.ProgramName, PackageFinder.Size(r.Found.Folder), r.Found.Folder))]));
             RunCancellation = run;
             _queue.Start([.. items.Select(i => i.Name)], queue.Cancel, RunCancellation.Cancel);
             _status.Text = $"Import läuft: {items.Count} Programme. Sicherungen nach {_backupRoot}";
@@ -269,10 +272,15 @@ internal sealed class ImportPanel : UserControl
         }
     }
 
-    private ConflictChoice AskConflict(PackageManifest manifest)
+    private ConflictChoice AskConflict(PackageManifest manifest, OccupiedFolder? occupied)
     {
+        var owner = FindForm() ?? (IWin32Window)this;
+        if (occupied is not null)
+        {
+            return ConflictDialog.Ask(owner, manifest, occupied, _backupRoot);
+        }
         var installed = ProgramScanner.Find(_installed, manifest.ProgramName, manifest.WingetId);
-        return ConflictDialog.Ask(FindForm() ?? (IWin32Window)this, manifest, installed?.Name ?? manifest.ProgramName, _backupRoot);
+        return ConflictDialog.Ask(owner, manifest, installed?.Name ?? manifest.ProgramName, _backupRoot);
     }
 
     /// <summary>Before the start: which parts need admin; offer a restart as admin (runas), continue or stop.</summary>

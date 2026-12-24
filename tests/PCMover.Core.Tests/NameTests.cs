@@ -106,6 +106,20 @@ public class WingetListParserTests
         Assert.Null(WingetListParser.FindId(entries, "Git"));
     }
 
+    // The scan leaves such characters out of the name. On the screen they take no room, so the row is longer than its columns.
+    [Fact]
+    public void HiddenCharactersInANameNeitherHideTheProgramNorCutItsId()
+    {
+        const string marks = "\u200E\u202A\u202C";
+        var output = German.Replace("VLC media player    ", $"VLC{marks} media player    ", StringComparison.Ordinal)
+            .Replace("Notepad++ (64-bit x64)", $"{marks}Notepad++ (64-bit x64)", StringComparison.Ordinal);
+
+        var entries = WingetListParser.Parse(output);
+
+        Assert.Equal("VideoLAN.VLC", WingetListParser.FindId(entries, "VLC media player"));
+        Assert.Equal("Notepad++.Notepad++", WingetListParser.FindId(entries, "Notepad++ (64-bit x64)"));
+    }
+
     [Fact]
     public void TruncatedNamesMatchByPrefix()
     {

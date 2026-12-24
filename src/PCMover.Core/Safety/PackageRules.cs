@@ -78,6 +78,10 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt in einem Ordner mit eigenen Regeln (Dokumente, Desktop, AppData) oder umschließt ihn";
         }
+        if (root is KnownRoot.ProgramFiles or KnownRoot.ProgramFilesX86 && IsWindowsPowerShellFolder(relative.Split('\\')[0]))
+        {
+            return $"Installationsordner „{relative}“ gehört zu Windows PowerShell";
+        }
         // Neither inside the Start Menu nor around it: program files count as "inside the install folder".
         if (manifest.InstallRoot == KnownRoot.RoamingAppData
             && (WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, relative) is not null || WinPath.RelativeIfBelow(relative, StartMenuBelowRoamingAppData) is not null))
@@ -243,14 +247,15 @@ public static class PackageRules
     private static bool InProgramDocumentsFolder(PackageManifest manifest, string targetPath)
     {
         var parts = WinPath.Normalize(targetPath).Split('\\');
-        return parts.Length >= 2 && !IsWindowsDocumentsFolder(parts[0]) && ProgramKeywords.From(manifest.ProgramName).Matches(parts[0]);
+        return parts.Length >= 2 && !IsWindowsPowerShellFolder(parts[0]) && ProgramKeywords.From(manifest.ProgramName).Matches(parts[0]);
     }
 
     /// <summary>
-    /// The folder in Documents whose profile Windows PowerShell runs at every start. It belongs to Windows and to no
-    /// program, so the export takes nothing from it and the import writes nothing into it.
+    /// The folder in Documents whose profile Windows PowerShell runs at every start, and the one in Program Files whose
+    /// modules it loads for all users. They belong to Windows and to no program, so the export takes nothing from them and
+    /// the import writes nothing into them.
     /// </summary>
-    public static bool IsWindowsDocumentsFolder(string name) => name.Equals("WindowsPowerShell", StringComparison.OrdinalIgnoreCase);
+    public static bool IsWindowsPowerShellFolder(string name) => name.Equals("WindowsPowerShell", StringComparison.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
 
@@ -413,6 +418,8 @@ public static class PackageRules
             return false;
         }
         var ours = ProgramKeywords.From(programName).FullNames;
+        // As the scan reads names: the package never has a hidden character, the entry in the registry may.
+        targetName = ReportText.WithoutHidden(targetName);
         var theirs = ProgramKeywords.From(targetName).FullNames;
         return ours.Count > 0 && theirs.Count > 0
             ? ours.Intersect(theirs, StringComparer.OrdinalIgnoreCase).Any()

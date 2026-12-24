@@ -25,6 +25,33 @@ public sealed class JobContext
 
 public sealed record JobItem<T>(string Name, long EstimatedBytes, T Payload);
 
+/// <summary>Queue, progress and report know a job by its name only, so no two jobs of a run may share one.</summary>
+public static class JobNames
+{
+    /// <summary>Two packages may carry the same program name: the second one becomes "Foo (2)". The order stays.</summary>
+    public static List<JobItem<T>> MakeUnique<T>(IReadOnlyList<JobItem<T>> items)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A name that another package really has is not given to a second one.
+        var given = items.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var result = new List<JobItem<T>>(items.Count);
+        foreach (var item in items)
+        {
+            var name = item.Name;
+            for (var number = 2; !used.Add(name); number++)
+            {
+                name = $"{item.Name} ({number})";
+                if (given.Contains(name))
+                {
+                    name = item.Name;
+                }
+            }
+            result.Add(item with { Name = name });
+        }
+        return result;
+    }
+}
+
 public sealed record JobResult(string Name, JobState State, string? Error, TimeSpan Duration);
 
 /// <summary>

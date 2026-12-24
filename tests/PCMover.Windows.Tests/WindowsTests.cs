@@ -75,6 +75,27 @@ public class ImporterRuleTests
     }
 
     [Fact]
+    public void AnEntryThatNamesAWholeRootOwnsNothingBelow()
+    {
+        // Minecraft Launcher names C:\Program Files (x86) as its folder: every package for a folder there was refused.
+        var manifest = new PackageManifest { ProgramName = "Foo", InstallRoot = KnownRoot.ProgramFilesX86, InstallRelativePath = "Foo" };
+        var x86 = WindowsRoots.Resolve(KnownRoot.ProgramFilesX86);
+        Assert.Null(WindowsImporter.ForeignOwner(manifest, [new ProgramInfo { Name = "Minecraft Launcher", InstallLocation = x86 }]));
+        Assert.Null(WindowsImporter.ForeignOwner(manifest, [new ProgramInfo { Name = "Bar", InstallLocation = WindowsRoots.Resolve(KnownRoot.SystemDrive) }]));
+        Assert.Equal("Bar", WindowsImporter.ForeignOwner(manifest, [new ProgramInfo { Name = "Bar", InstallLocation = Path.Combine(x86, "Foo", "bin") }]));
+    }
+
+    [Theory]
+    [InlineData("Foo 1.3", null)]
+    [InlineData("Foo Helper 1.3", "Foo 1.2")]
+    public void AnotherVersionOfTheProgramIsNoForeignOwner(string package, string? owner)
+    {
+        var folder = Path.Combine(WindowsRoots.Resolve(KnownRoot.ProgramFiles), "Foo");
+        var manifest = new PackageManifest { ProgramName = package, InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = "Foo" };
+        Assert.Equal(owner, WindowsImporter.ForeignOwner(manifest, [new ProgramInfo { Name = "Foo 1.2", InstallLocation = folder }]));
+    }
+
+    [Fact]
     public void EverySecondNameOnTheRealSystemDriveIsRefusedAsInstallFolder()
     {
         // Reads C:\ only. Every Windows has "Documents and Settings" there, which the list of protected names knows; a

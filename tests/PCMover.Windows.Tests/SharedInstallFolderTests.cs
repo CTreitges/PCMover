@@ -20,6 +20,7 @@ public class SharedInstallFolderTests
     [InlineData(@"%ProgramData%\Package Cache\PCMoverTest", false)]
     [InlineData(@"%USERPROFILE%\scoop\apps\PCMoverTest", false)]
     [InlineData(@"%SystemDrive%\PCMoverTest", true)]
+    [InlineData(@"%ProgramFiles%\WindowsPowerShell\Modules\PCMoverTest", false)]
     public void TheExportPacksOnlyAnInstallFolderTheImportTakes(string folder, bool packed)
     {
         var program = new ProgramInfo

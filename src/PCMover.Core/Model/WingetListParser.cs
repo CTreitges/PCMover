@@ -1,3 +1,5 @@
+using PCMover.Core.Safety;
+
 namespace PCMover.Core.Model;
 
 public sealed record WingetEntry(string Name, string Id);
@@ -10,8 +12,9 @@ public static class WingetListParser
 {
     public static List<WingetEntry> Parse(string output)
     {
-        // winget draws a spinner with \r before the table; keep what follows the last \r of each line.
-        var lines = output.Replace("\r\n", "\n").Split('\n').Select(l => l[(l.LastIndexOf('\r') + 1)..]).ToList();
+        // winget draws a spinner with \r before the table; keep what follows the last \r of each line. Hidden characters in
+        // a name go, as in the scan of the programs; they take no room on the screen and would shift the columns.
+        var lines = output.Replace("\r\n", "\n").Split('\n').Select(l => ReportText.WithoutHidden(l[(l.LastIndexOf('\r') + 1)..])).ToList();
         var dashIndex = lines.FindIndex(l => l.Length > 10 && l.Trim().All(c => c == '-'));
         if (dashIndex < 1)
         {

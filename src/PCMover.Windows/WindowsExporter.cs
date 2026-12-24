@@ -114,7 +114,7 @@ public sealed class WindowsExporter
         foreach (var child in Directory.EnumerateDirectories(root, "*", options))
         {
             var name = Path.GetFileName(child);
-            if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsDocumentsFolder(name))
+            if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsPowerShellFolder(name))
             {
                 continue;
             }

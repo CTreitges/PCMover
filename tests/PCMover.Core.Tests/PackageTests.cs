@@ -89,6 +89,9 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.SystemDrive, "ProgramData")]
     [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
     // Folders many programs share: Windows and Office start files from some of them, and winget.exe is looked up there.
+    [InlineData(KnownRoot.ProgramFiles, "WindowsPowerShell")]
+    [InlineData(KnownRoot.ProgramFiles, @"windowspowershell/Modules\Foo")]
+    [InlineData(KnownRoot.ProgramFilesX86, @"WindowsPowerShell\Modules\Foo")]
     [InlineData(KnownRoot.LocalAppData, @"Microsoft\WindowsApps")]
     [InlineData(KnownRoot.LocalAppData, "microsoft/OneDrive")]
     [InlineData(KnownRoot.LocalAppData, "Microsoft")]
@@ -112,6 +115,8 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.RoamingAppData, "Spotify")]
     [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages\Gitleaks.Gitleaks_Microsoft.Winget.Source_8wekyb3d8bbwe")]
     [InlineData(KnownRoot.ProgramFiles, @"Microsoft\Edge")]
+    [InlineData(KnownRoot.ProgramFiles, @"PowerShell\7")]
+    [InlineData(KnownRoot.ProgramFiles, "WindowsPowerShellTools")]
     public void InstallFoldersOfRealProgramsAreAllowed(KnownRoot root, string relative) =>
         Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
