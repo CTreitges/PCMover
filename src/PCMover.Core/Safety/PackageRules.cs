@@ -228,10 +228,11 @@ public static class PackageRules
     public static string? CheckTaskPlace(TaskEntry task)
     {
         var folder = task.TaskPath.Replace('/', '\\');
-        // The parts as the import passes them on: it drops separators at the end, "\" alone is the top folder.
+        // Separators at the end do not count, "\" alone is the top folder.
         var parts = folder.TrimEnd('\\').Split('\\')[1..];
-        // An empty part would hide the next one from the check below ("\\Microsoft", review round 3).
-        if (!folder.StartsWith('\\') || parts.Any(p => string.IsNullOrWhiteSpace(p.Replace(".", ""))))
+        // An empty part or a short name (MICROS~1) would hide the Windows folder from the check below (review round 3).
+        if (!folder.StartsWith('\\') || parts.Any(p => string.IsNullOrWhiteSpace(p.Replace(".", "")) || PathGuard.IsShortName(p))
+            || folder.IndexOfAny(['"', '<', '>', '|', ':', '*', '?']) >= 0 || folder.Any(char.IsControl))
         {
             return $"Aufgabenordner „{task.TaskPath}“ ist ungültig";
         }
