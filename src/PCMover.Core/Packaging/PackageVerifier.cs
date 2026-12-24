@@ -61,7 +61,7 @@ public static class PackageVerifier
                 errors.Add(placeError);
                 continue;
             }
-            if (PackageRules.BlockedPlace(file) is { } blockedReason)
+            if (PackageRules.BlockedPlace(manifest, file) is { } blockedReason)
             {
                 // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
                 // After CheckFilePlace, so a target outside the install folder still rejects the package.
