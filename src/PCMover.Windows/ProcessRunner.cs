@@ -42,8 +42,6 @@ public static class ProcessRunner
         catch (OperationCanceledException)
         {
             process.Kill(entireProcessTree: true);
-            // Kill does not wait; until the end the tool may still hold files the caller wants to remove.
-            process.WaitForExit(TimeSpan.FromSeconds(5));
             throw;
         }
         return new ProcessResult(process.ExitCode, (await output.ConfigureAwait(false)) + (await error.ConfigureAwait(false)));
