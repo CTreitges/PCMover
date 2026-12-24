@@ -14,6 +14,9 @@ public sealed class ImportOptions
     /// <summary>Asked once per program that is already installed; the GUI shows a dialog, the CLI uses a fixed answer.</summary>
     public Func<PackageManifest, Task<ConflictChoice>> ResolveConflict { get; init; } = _ => Task.FromResult(ConflictChoice.Skip);
 
+    /// <summary>Asked before program files go into a folder that is there already and may belong to another program. Any answer but skip and "settings only" writes into it.</summary>
+    public Func<PackageManifest, OccupiedFolder, Task<ConflictChoice>> ResolveOccupiedFolder { get; init; } = (_, _) => Task.FromResult(ConflictChoice.Skip);
+
     public bool UseWinget { get; init; } = true;
 
     /// <summary>If winget fails: copy the program folder from the package instead.</summary>
@@ -28,6 +31,7 @@ public sealed class ImportOptions
     public IReadOnlyList<ProgramInfo> InstalledPrograms { get; init; } = [];
 }
 
+/// <param name="Program">Name of the job, which is unique in a run (<see cref="JobNames"/>), not always the name in the package.</param>
 public sealed record ImportOutcome(
     string Program,
     ConflictChoice Choice,
@@ -72,7 +76,7 @@ public static class WindowsImporter
         if (choice == ConflictChoice.Skip)
         {
             log.Write(LogEvent.Skipped, manifest.ProgramName, "schon installiert, übersprungen");
-            return new ImportOutcome(manifest.ProgramName, choice, false, 0, 0, 0, [], ["schon installiert, übersprungen"], "");
+            return new ImportOutcome(context.Name, choice, false, 0, 0, 0, [], ["schon installiert, übersprungen"], "");
         }
 
         context.Phase("Paket prüfen");
@@ -86,7 +90,8 @@ public static class WindowsImporter
             throw new UnsafePackageException($"Paket abgelehnt: {report.Errors[0]}{(report.Errors.Count > 1 ? $" (+{report.Errors.Count - 1} weitere)" : "")}");
         }
 
-        var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(manifest.ProgramName)}_{DateTime.Now:yyyyMMdd_HHmmss}");
+        // Two packages of one name may run at the same time; the second must not replace the backup of the first.
+        var backupDirectory = Path.Combine(options.BackupRoot, $"{PackageWriter.SafeFolderName(context.Name)}_{DateTime.Now:yyyyMMdd_HHmmss}");
         var notes = new List<string>();
         notes.AddRange(report.BlockedFiles.Select(f => $"gesperrt: {f}"));
 
@@ -102,7 +107,11 @@ public static class WindowsImporter
             throw new UnsafePackageException($"Der Installationsordner gehört schon zu „{owner}“; der Import würde dessen Dateien ersetzen.");
         }
 
+        // Looked up before winget runs, whose installer fills the folder itself.
+        var occupied = FileRestorer.IncludesProgramFiles(choice) ? OccupiedFolder.Find(manifest, installed, options.InstalledPrograms, WindowsRoots.Resolve) : null;
+
         var installedByWinget = false;
+        string? wingetProblem = null;
         if (manifest.WingetId is not null && FileRestorer.IncludesProgramFiles(choice) && options.UseWinget)
         {
             context.Phase("winget installiert");
@@ -117,8 +126,33 @@ public static class WindowsImporter
                 {
                     throw new InvalidOperationException($"{message}. Kein Datei-Klon möglich oder nicht erlaubt.");
                 }
-                notes.Add($"{message} — Programmordner wird stattdessen kopiert");
+                wingetProblem = message;
             }
+        }
+
+        if (!installedByWinget && occupied is not null)
+        {
+            var answer = await options.ResolveOccupiedFolder(manifest, occupied).ConfigureAwait(false);
+            // The question may have waited behind others; the program may be canceled by now.
+            token.ThrowIfCancellationRequested();
+            if (answer is ConflictChoice.Skip or ConflictChoice.SettingsOnly)
+            {
+                choice = answer;
+                log.Write(LogEvent.Skipped, $"{manifest.ProgramName} Programmordner", occupied.Description);
+                notes.Add($"{(choice == ConflictChoice.Skip ? "Programm und Einstellungen übersprungen" : "Programmdateien nicht übertragen")}: {occupied.Description}");
+            }
+            else
+            {
+                notes.Add($"In einen vorhandenen Ordner geschrieben: {occupied.Description}");
+            }
+        }
+        if (wingetProblem is not null)
+        {
+            notes.Add(FileRestorer.IncludesProgramFiles(choice) ? $"{wingetProblem} — Programmordner wird stattdessen kopiert" : wingetProblem);
+        }
+        if (choice == ConflictChoice.Skip)
+        {
+            return new ImportOutcome(context.Name, choice, false, 0, 0, 0, [], notes, "");
         }
 
         if (!installedByWinget && FileRestorer.IncludesProgramFiles(choice) && manifest.WingetId is not null && manifest.InstallRoot is null)
@@ -174,7 +208,7 @@ public static class WindowsImporter
             }
         }
 
-        return new ImportOutcome(manifest.ProgramName, choice, installedByWinget, restored, backedUp, written, blocked, notes,
+        return new ImportOutcome(context.Name, choice, installedByWinget, restored, backedUp, written, blocked, notes,
             Directory.Exists(backupDirectory) ? backupDirectory : "");
     }
 
@@ -201,7 +235,10 @@ public static class WindowsImporter
             : PathGuard.Resolve(WindowsRoots.Resolve(manifest.InstallRoot.Value), manifest.InstallRelativePath);
     }
 
-    /// <summary>Another installed program whose folder is the target install folder, lies in it or contains it.</summary>
+    /// <summary>
+    /// Another installed program whose folder is the target install folder, lies in it or contains it. Another version of
+    /// the same program ("Foo 1.2" for "Foo 1.3") is no other one: <see cref="OccupiedFolder"/> asks about its folder.
+    /// </summary>
     internal static string? ForeignOwner(PackageManifest manifest, IEnumerable<ProgramInfo> installed)
     {
         if (manifest.InstallRoot is null || manifest.InstallRelativePath is null)
@@ -211,7 +248,8 @@ public static class WindowsImporter
         var target = PathGuard.Resolve(WindowsRoots.Resolve(manifest.InstallRoot.Value), manifest.InstallRelativePath);
         foreach (var program in installed)
         {
-            if (program.InstallLocation is null || program.Name.Equals(manifest.ProgramName, StringComparison.OrdinalIgnoreCase)
+            if (program.InstallLocation is null || OccupiedFolder.IsAroundARoot(program.InstallLocation, WindowsRoots.Resolve)
+                || PackageRules.IsSameProgram(manifest.ProgramName, program.Name)
                 || (manifest.WingetId is not null && string.Equals(program.WingetId, manifest.WingetId, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
@@ -235,15 +273,18 @@ public static class WindowsImporter
     {
         lock (PathLock)
         {
-            AddPathEntriesLocked(manifest, installDirectory, backupDirectory, isAdmin, log, notes);
+            AddPathEntries(manifest, installDirectory, backupDirectory, isAdmin, log, notes, PathVariable.Read, PathVariable.Write);
         }
     }
 
-    private static void AddPathEntriesLocked(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
+    /// <param name="read">Reads the PATH; tests give one of their own, like the next one, instead of changing the real one.</param>
+    internal static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes,
+        Func<EnvironmentVariableTarget, (string? Raw, RegistryValueKind Kind)> read, Action<EnvironmentVariableTarget, string, RegistryValueKind> write)
     {
-        foreach (var group in manifest.PathEntries.GroupBy(p => p.Scope))
+        // By the PATH that is meant, not by the text in the package: that names no file and splits no backup.
+        foreach (var group in manifest.PathEntries.GroupBy(p => p.Scope == "Machine" ? EnvironmentVariableTarget.Machine : EnvironmentVariableTarget.User))
         {
-            var target = group.Key == "Machine" ? EnvironmentVariableTarget.Machine : EnvironmentVariableTarget.User;
+            var target = group.Key;
             if (target == EnvironmentVariableTarget.Machine && !isAdmin)
             {
                 notes.Add("System-PATH nicht geändert: keine Administratorrechte");
@@ -257,13 +298,13 @@ public static class WindowsImporter
             }
             // Raw registry text, not Environment.Get/SetEnvironmentVariable: that API expands %VAR% entries on read and
             // writes REG_SZ, which would freeze the target's whole PATH (review t3-1).
-            var (current, kind) = PathVariable.Read(target);
+            var (current, kind) = read(target);
             if (current is null)
             {
-                notes.Add($"PATH {group.Key} nicht geändert: der Wert hat den Typ {kind} statt Text");
+                notes.Add($"PATH {target} nicht geändert: der Wert hat den Typ {kind} statt Text");
                 continue;
             }
-            var folders = group.Select(entry => PathGuard.Resolve(installDirectory, entry.RelativeToInstall));
+            var folders = group.Select(entry => PathGuard.Resolve(installDirectory, entry.RelativeToInstall)).ToList();
             // Windows expands %VAR% only in a REG_EXPAND_SZ PATH; in a REG_SZ PATH the text is meant literally.
             Func<string, string> expand = kind == RegistryValueKind.ExpandString ? Environment.ExpandEnvironmentVariables : entry => entry;
             var (extended, added) = PathList.Append(current, folders, expand);
@@ -272,10 +313,14 @@ public static class WindowsImporter
                 continue;
             }
             Directory.CreateDirectory(backupDirectory);
-            File.WriteAllText(Path.Combine(backupDirectory, $"PATH_{group.Key}_vorher.txt"), current, new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(backupDirectory, $"PATH_{target}_vorher.txt"), current, new UTF8Encoding(false));
             // Only appends: the text that was there before stays byte-identical in front, value kind kept.
-            PathVariable.Write(target, extended, kind);
-            log.Write(LogEvent.Copied, $"PATH {group.Key}", $"{added} Einträge ergänzt");
+            write(target, extended, kind);
+            log.Write(LogEvent.Copied, $"PATH {target}", $"{added} Einträge ergänzt");
+            if (target == EnvironmentVariableTarget.Machine && folders.Any(folder => ProgramPlaces.Of(folder) != ProgramPlaces.Place.Protected))
+            {
+                notes.Add($"System-PATH ergänzt um einen Ordner außerhalb von „Programme“, in dem meist jeder Benutzer Dateien ändern kann: {installDirectory}");
+            }
         }
     }
 

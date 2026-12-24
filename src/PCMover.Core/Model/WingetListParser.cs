@@ -1,3 +1,5 @@
+using PCMover.Core.Safety;
+
 namespace PCMover.Core.Model;
 
 public sealed record WingetEntry(string Name, string Id);
@@ -37,10 +39,11 @@ public static class WingetListParser
             {
                 continue;
             }
-            var name = line[..starts[1]].Trim();
-            var idEnd = starts.Count > 2 ? Math.Min(starts[2], line.Length) : line.Length;
-            var id = line[starts[1]..idEnd].Trim();
-            // An ID never contains spaces; if the name pushed the columns, cut at the first space.
+            // Hidden characters go, as in the scan of the programs, but only after the cut: winget counts most of them as one
+            // column (each group of characters is at least one wide) and some as none.
+            var name = ReportText.WithoutHidden(line[..starts[1]]).Trim();
+            // An ID never contains spaces, so it ends at the first one, even if the name pushed the columns.
+            var id = ReportText.WithoutHidden(line[starts[1]..]).Trim();
             var space = id.IndexOf(' ');
             if (space > 0)
             {

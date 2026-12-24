@@ -198,7 +198,7 @@ public static class PackageVerifier
         }
         foreach (var entry in manifest.PathEntries)
         {
-            if (!PathGuard.IsSafeRelative(entry.RelativeToInstall, out var reason))
+            if (PackageRules.CheckPathEntry(manifest, entry) is { } reason)
             {
                 errors.Add($"PATH-Eintrag „{entry.RelativeToInstall}“: {reason}");
             }

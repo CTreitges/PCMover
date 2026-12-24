@@ -101,6 +101,9 @@ public sealed class RegistryRootTests : IDisposable
     [InlineData("Go", "Go", true)]
     [InlineData("Foo", "Adobe Acrobat Reader", false)]
     [InlineData("Microsoft 365 - de-de", "Microsoft Edge", false)]
+    [InlineData("Foo 1.3", "\u200EFoo\u202C 1.2", true)]
+    [InlineData("Go", "Go\u200E", true)]
+    [InlineData("Foo", "\u200E", false)]
     [InlineData("Foo", null, false)]
     [InlineData("Foo", " ", false)]
     public void SameProgramComparesWithoutTheVersion(string packageName, string? targetName, bool same) =>

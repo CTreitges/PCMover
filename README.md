@@ -39,7 +39,11 @@ kann sie auslesen. Bewahre Pakete nur dort auf, wo sonst niemand lesen kann, und
    Programm dort nicht installierbar ist), „Dienste/Aufgaben mit Befehlen außerhalb des Programms erlauben“ (Standard
    aus).
 3. „Importieren“. Ist ein Programm schon installiert, fragt PCMover je Programm: „Überspringen“, „Nur Einstellungen“
-   oder „Komplett ersetzen“. Nichts wird still überschrieben.
+   oder „Komplett ersetzen“. Nichts wird still überschrieben. Dieselbe Frage kommt, wenn der Programmordner schon Dateien
+   enthält und nicht sicher zu dem Programm gehört, das du ersetzt: Er kann ein Rest sein oder einem Programm gehören, das
+   Windows seinen Ordner nicht nennt (PowerShell, Node.js). Es genügt, wenn in einem Ordner darüber Dateien liegen, etwa im
+   Ordner des Herstellers. Installiert winget das Programm, entfällt diese Frage, weil
+   PCMover dann keinen Programmordner kopiert. Gehört der Ordner sicher einem anderen Programm, wird das Paket abgelehnt.
 4. Vor jedem Schreiben sichert PCMover die betroffenen Dateien und Registry-Werte nach
    `Dokumente\PCMover_Backups\<Programm>_<Zeit>`. Am Ende steht ein Bericht je Programm.
 
@@ -72,7 +76,8 @@ hinter einer Junction in Startmenü oder Desktop werden ausgelassen und im Beric
 Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Unter AppData sind `Microsoft`, `Packages` und
 `Temp` keine Installationsordner, weil Windows und Office von dort selbst Dateien starten; erlaubt bleiben
 `Local\Programs\<Name>` und die portablen Programme von winget (`Local\Microsoft\WinGet\Packages\<Name>`). Hast du
-Dokumente, Desktop oder AppData an einen Ort direkt unter `C:\` verlegt, ist auch dieser kein Installationsordner. Ein
+Dokumente, Desktop oder AppData an einen Ort direkt unter `C:\` verlegt, ist auch dieser kein Installationsordner.
+Ebenso `WindowsPowerShell` unter „Programme“: Von dort lädt Windows PowerShell Module für alle Benutzer. Ein
 Programm in einem Ordner, den der Import ablehnt, kommt ohne Programmordner ins Paket, und winget installiert es neu. Gesperrt ist ein oberster Ordner unter
 AppData, der nach AppData zurückführt (deutsches Windows: `AppData\Local\Anwendungsdaten`). Schlüssel wie `…\Run`,
 `Winlogon` oder Image File Execution Options werden gesperrt und im Bericht genannt. Dasselbe gilt für Bereiche,
@@ -98,7 +103,8 @@ dem Konto aus dem Paket, oft mit Systemrechten. Lief ein Dienst unter einem Benu
 und nennt ihn im Bericht: Das Passwort steht nicht im Paket. Liegt das Programm im Benutzerprofil, legt er weder
 Dienste noch Aufgaben mit Systemkonto an und nennt sie im Bericht: Die Datei ließe sich dort ohne Administratorrechte
 austauschen. Bei einem Ordner direkt unter `C:\` legt er sie an und schreibt in den Bericht, dass dort meist jeder
-Benutzer Dateien ändern kann. Eine Aufgabe eines Benutzers läuft danach als
+Benutzer Dateien ändern kann. Dasselbe steht dort, wenn ein solcher Ordner in den System-PATH kommt. Ein PATH-Eintrag mit Semikolon oder
+Prozentzeichen macht das Paket ungültig, weil Windows darin einen anderen Ordner lesen würde. Eine Aufgabe eines Benutzers läuft danach als
 importierender Benutzer. Läuft sie als Systemkonto, für eine Gruppe oder mit höchsten Rechten, steht das im Bericht,
 ebenso ein anderes Konto, das wegfällt.
 Wer die Aufgabe ändern darf, übernimmt der Import nie aus dem Paket.
@@ -114,6 +120,8 @@ pcmover-cli check --from <ordner>
 pcmover-cli import --from <ordner> [--conflict skip|settings|replace] [--no-winget] [--no-fallback]
                    [--allow-external-commands] [--backup <ordner>] [<programm> ...]
 ```
+
+`--conflict` (Standard `skip`) gilt für schon installierte Programme und für Programmordner, die schon Dateien enthalten.
 
 Exit-Code 0 = alles in Ordnung, 1 = mindestens ein Programm fehlgeschlagen, 2 = falscher Aufruf.
 

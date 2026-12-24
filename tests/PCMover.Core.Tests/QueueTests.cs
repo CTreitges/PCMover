@@ -28,6 +28,41 @@ public class QueueTests
     }
 
     [Fact]
+    public async Task TwoJobsOfOneNameKeepTheirOwnStateAndCancel()
+    {
+        string[] names = ["Foo", "foo", "Bar", "Foo (2)", "Foo"];
+        var items = JobNames.MakeUnique([.. names.Select((name, index) => new JobItem<int>(name, 1, index))]);
+
+        Assert.Equal(["Foo", "foo (3)", "Bar", "Foo (2)", "Foo (4)"], items.Select(i => i.Name));
+        Assert.Equal([0, 1, 2, 3, 4], items.Select(i => i.Payload));
+
+        var queue = new JobQueue<int>(5);
+        var recorder = new Recorder();
+        var results = await queue.RunAsync(items, (index, ctx) =>
+        {
+            if (index == 1)
+            {
+                queue.Cancel(ctx.Name);
+                ctx.CancellationToken.ThrowIfCancellationRequested();
+            }
+            return index == 4 ? throw new IOException("Datei gesperrt") : Task.CompletedTask;
+        }, recorder, CancellationToken.None);
+
+        JobState[] expected = [JobState.Completed, JobState.Canceled, JobState.Completed, JobState.Completed, JobState.Failed];
+        Assert.Equal(expected, results.Select(r => r.State));
+        Assert.Equal(expected, recorder.Snapshots.Last().Jobs.Select(j => j.State));
+    }
+
+    // Log and backup are named after the job.
+    [Fact]
+    public void NoTwoJobsShareAFolder()
+    {
+        string[] names = ["A:B", "A?B", "Foo", "Foo.", "Foo "];
+        var folders = JobNames.MakeUnique([.. names.Select(name => new JobItem<int>(name, 1, 0))]).Select(i => PCMover.Core.Packaging.PackageWriter.SafeFolderName(i.Name)).ToList();
+        Assert.Equal(folders.Count, folders.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
     public async Task ThirtyProgramsRunInParallelAndProgressIsMonotonic()
     {
         var queue = new JobQueue<int>(4);

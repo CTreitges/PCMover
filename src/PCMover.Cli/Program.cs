@@ -146,6 +146,7 @@ internal static class Program
         var importOptions = new ImportOptions
         {
             ResolveConflict = _ => Task.FromResult(conflict),
+            ResolveOccupiedFolder = (_, _) => Task.FromResult(conflict),
             UseWinget = !options.Flags.Contains("no-winget"),
             FallbackToCopy = !options.Flags.Contains("no-fallback"),
             AllowExternalCommands = options.Flags.Contains("allow-external-commands"),
@@ -157,7 +158,7 @@ internal static class Program
         var printer = new ProgressPrinter();
         var outcomes = new List<ImportOutcome>();
         var started = DateTime.UtcNow;
-        var items = packages.Select(p => new JobItem<string>(p.Name, PackageFinder.Size(p.Folder), p.Folder)).ToList();
+        var items = JobNames.MakeUnique([.. packages.Select(p => new JobItem<string>(p.Name, PackageFinder.Size(p.Folder), p.Folder))]);
         var results = await queue.RunAsync(items, async (folder, ctx) =>
         {
             using var log = new OperationLog(Path.Combine(importOptions.BackupRoot, "logs", $"{PackageWriter.SafeFolderName(ctx.Name)}_import_log.txt"));
