@@ -199,9 +199,13 @@ public static class PackageRules
         }
         foreach (var exec in actions)
         {
-            var commandElement = exec.Elements().FirstOrDefault(e => e.Name.LocalName == "Command");
-            var command = commandElement?.Value.Trim().Trim('"');
-            if (commandElement is null || string.IsNullOrEmpty(command) || command.Contains('%'))
+            // Exactly one: a second command would be registered without a check (review round 3).
+            if (exec.Elements().Where(e => e.Name.LocalName == "Command").ToList() is not [var commandElement])
+            {
+                return null;
+            }
+            var command = commandElement.Value.Trim().Trim('"');
+            if (command.Length == 0 || command.Contains('%'))
             {
                 return null;
             }
@@ -221,11 +225,15 @@ public static class PackageRules
     public static string? CheckTaskPlace(TaskEntry task)
     {
         var folder = task.TaskPath.Replace('/', '\\');
-        if (!folder.StartsWith('\\') || folder.Split('\\').Any(s => s is ".." or "."))
+        // Separators at the end do not count, "\" alone is the top folder.
+        var parts = folder.TrimEnd('\\').Split('\\')[1..];
+        // An empty part or a short name (MICROS~1) would hide the Windows folder from the check below (review round 3).
+        if (!folder.StartsWith('\\') || parts.Any(p => string.IsNullOrWhiteSpace(p.Replace(".", "")) || PathGuard.IsShortName(p))
+            || folder.IndexOfAny(['"', '<', '>', '|', ':', '*', '?']) >= 0 || folder.Any(char.IsControl))
         {
             return $"Aufgabenordner „{task.TaskPath}“ ist ungültig";
         }
-        if (folder.StartsWith(@"\Microsoft", StringComparison.OrdinalIgnoreCase))
+        if (parts.Length > 0 && parts[0].TrimStart().StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase))
         {
             return $"Aufgabenordner „{task.TaskPath}“ gehört Windows";
         }

@@ -107,19 +107,59 @@ public sealed class ReviewRound2Tests : IDisposable
         Assert.Null(PackageRules.PrepareTaskXml(xml, @"C:\Program Files\TestApp", @"C:\Program Files\TestApp", packaged));
     }
 
+    // Round 3, N2: only the first command of an action was checked and rewritten, the second stayed as it was.
+    [Theory]
+    [InlineData(@"<Command>C:\Program Files\TestApp\app.exe</Command><Command>C:\Windows\System32\cmd.exe</Command>")]
+    [InlineData(@"<Command>C:\Program Files\TestApp\app.exe</Command><Arguments>/x</Arguments><Command>C:\Program Files\TestApp\app.exe</Command>")]
+    [InlineData(@"<Command>C:\Program Files\TestApp\app.exe</Command><x:Command xmlns:x=""urn:x"">C:\Windows\System32\cmd.exe</x:Command>")]
+    [InlineData(@"<Command>C:\Program Files\TestApp\app.exe</Command></Exec><Exec><Command>C:\Program Files\TestApp\app.exe</Command><Command>cmd.exe</Command>")]
+    [InlineData("<Arguments>/x</Arguments>")]
+    public void TaskActionNeedsExactlyOneCommand(string action)
+    {
+        var xml = $"""<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec>{action}</Exec></Actions></Task>""";
+        var packaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "app.exe" };
+        Assert.Null(PackageRules.PrepareTaskXml(xml, @"C:\Program Files\TestApp", @"C:\Program Files\TestApp", packaged));
+    }
+
+    [Fact]
+    public void TaskWithOneCommandPerActionStaysAllowed()
+    {
+        const string xml = """<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec><Command>C:\Program Files\TestApp\app.exe</Command></Exec><Exec><Command>C:\Program Files\TestApp\app.exe</Command><Arguments>/b</Arguments></Exec></Actions></Task>""";
+        var packaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "app.exe" };
+        Assert.NotNull(PackageRules.PrepareTaskXml(xml, @"C:\Program Files\TestApp", @"C:\Program Files\TestApp", packaged));
+    }
+
     [Theory]
     [InlineData(@"\Microsoft\Windows\Defrag\", "ScheduledDefrag")]
     [InlineData(@"\microsoft\", "x")]
     [InlineData(@"\Vendor\..\Microsoft\", "x")]
+    // Round 3, N3: an empty part hid the Windows folder from the check.
+    [InlineData(@"\\Microsoft\Windows\", "x")]
+    [InlineData("//Microsoft/Windows/", "x")]
+    [InlineData(@"\ \Microsoft\", "x")]
+    [InlineData(@"\...\Microsoft\", "x")]
+    [InlineData(@"\ Microsoft\Windows\", "x")]
+    [InlineData(@"\Vendor\\Sub\", "x")]
+    // Tasks are files below System32\Tasks: a short name can stand for the Windows folder there as well.
+    [InlineData(@"\MICROS~1\Windows\", "x")]
+    [InlineData(@"\Vendor\SUB~2", "x")]
+    [InlineData("\\Vendor\"\\", "x")]
+    [InlineData(@"\Vendor:x\", "x")]
+    [InlineData("\\Vendor\u0001\\", "x")]
     [InlineData(@"Vendor\", "x")]
     [InlineData(@"\Vendor\", @"..\x")]
     [InlineData(@"\Vendor\", " x")]
     public void WindowsTaskFoldersAndOddNamesAreRejected(string folder, string name) =>
         Assert.NotNull(PackageRules.CheckTaskPlace(new TaskEntry { TaskPath = folder, Name = name }));
 
-    [Fact]
-    public void OwnTaskFolderIsAllowed() =>
-        Assert.Null(PackageRules.CheckTaskPlace(new TaskEntry { TaskPath = @"\Vendor\", Name = "Updater" }));
+    [Theory]
+    [InlineData(@"\")]
+    [InlineData(@"\Vendor")]
+    [InlineData(@"\Vendor\")]
+    [InlineData(@"\Vendor Inc.\Tools v1.2\")]
+    [InlineData(@"\Vendor (x64) ~ {1A2B}\")]
+    public void OwnTaskFolderIsAllowed(string folder) =>
+        Assert.Null(PackageRules.CheckTaskPlace(new TaskEntry { TaskPath = folder, Name = "Updater" }));
 
     // Probe 4 (binding): roots from the manifest must belong to this program, not to Khronos or Adobe.
     [Fact]
