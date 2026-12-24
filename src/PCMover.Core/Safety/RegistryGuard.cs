@@ -63,6 +63,28 @@ public static class RegistryGuard
         @"HKCR\.scr",
     ];
 
+    /// <summary>
+    /// Keys below Software that belong to no program: every program that uses the interface loads the files named there
+    /// (Vulkan and OpenXR layers, OpenCL, ODBC, video and audio drivers, the Java and .NET runtimes, plugins). A package
+    /// only has to call itself "Vulkan" to claim one of them, so they are blocked whatever the program is called (review
+    /// round 3, N1).
+    /// </summary>
+    private static readonly HashSet<string> SharedLoadKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Khronos", "ODBC", "JavaSoft", "dotnet", @"Intel\MediaSDK", "ASIO", "VST", "MozillaPlugins",
+    };
+
+    /// <summary>Browsers start the programs and load the modules named below these keys for their extensions.</summary>
+    private static readonly HashSet<string> BrowserHostKeys = new(StringComparer.OrdinalIgnoreCase) { "NativeMessagingHosts", "PKCS11Modules" };
+
+    /// <summary>Browsers install the extensions named in a key "Extensions" below their vendor key.</summary>
+    private static readonly HashSet<string> BrowserVendors = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Google", "Chromium", "BraveSoftware", "Vivaldi", "Opera Software", "Yandex", "Mozilla",
+    };
+
+    private const string UninstallKey = @"\Microsoft\Windows\CurrentVersion\Uninstall\";
+
     /// <summary>Normalizes long hive names (HKEY_CURRENT_USER) to short ones and trims separators.</summary>
     public static string Normalize(string keyPath)
     {
@@ -92,9 +114,10 @@ public static class RegistryGuard
         var path = Normalize(keyPath);
         var segments = path.Split('\\');
         // .NET CreateSubKey drops empty parts ("Software\\Microsoft" becomes Software\Microsoft): check what is written.
-        if (segments.Any(segment => segment == ".." || segment.Length == 0 || segment.Trim().Length != segment.Length))
+        // Windows reads a name only up to a NUL character: "Run\0x" would be the key Run.
+        if (segments.Any(segment => segment == ".." || segment.Length == 0 || segment.Trim().Length != segment.Length || segment.Any(char.IsControl)))
         {
-            reason = "ungültiger Schlüsselpfad (leerer Teil, Leerzeichen am Rand oder ..)";
+            reason = "ungültiger Schlüsselpfad (leerer Teil, Leerzeichen am Rand, Steuerzeichen oder ..)";
             return false;
         }
         var isClasses = segments[0].Equals("HKCR", StringComparison.OrdinalIgnoreCase)
@@ -122,14 +145,63 @@ public static class RegistryGuard
                 return false;
             }
         }
+        if (LoadPoint(segments) is { } loadPoint)
+        {
+            reason = $"gesperrt: über {loadPoint} laden andere Programme Dateien";
+            return false;
+        }
         reason = "";
         return true;
+    }
+
+    /// <summary>The part of a key below Software through which other programs load code; null if there is none.</summary>
+    private static string? LoadPoint(string[] segments)
+    {
+        var vendor = VendorIndex(segments);
+        if (segments.Length <= vendor || !segments[1].Equals("Software", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var product = string.Join('\\', segments.Skip(vendor).Take(2));
+        if (SharedLoadKeys.Contains(segments[vendor]) || SharedLoadKeys.Contains(product))
+        {
+            return product;
+        }
+        if (segments.Skip(vendor).FirstOrDefault(BrowserHostKeys.Contains) is { } hosts)
+        {
+            return hosts;
+        }
+        return BrowserVendors.Contains(segments[vendor]) && segments.Skip(vendor + 1).Contains("Extensions", StringComparer.OrdinalIgnoreCase)
+            ? $"{segments[vendor]}\\…\\Extensions"
+            : null;
+    }
+
+    /// <summary>Position of the vendor in hive\Software\[WOW6432Node\]vendor.</summary>
+    private static int VendorIndex(string[] segments) =>
+        segments.Length > 2 && segments[2].Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+
+    /// <summary>A value name without control characters; Windows reads "UninstallString\0x" as UninstallString.</summary>
+    public static bool IsValidValueName(string? name) => name?.Any(char.IsControl) != true;
+
+    /// <summary>The uninstall entry a key is or lies in (…\CurrentVersion\Uninstall\&lt;id&gt;); null for every other key.</summary>
+    public static string? UninstallEntryOf(string keyPath)
+    {
+        var path = Normalize(keyPath);
+        var start = path.IndexOf(UninstallKey, StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+        {
+            return null;
+        }
+        var idStart = start + UninstallKey.Length;
+        var idEnd = path.IndexOf('\\', idStart);
+        return idEnd < 0 ? path : path[..idEnd];
     }
 
     /// <summary>
     /// A registry root of one program: HKCU|HKLM\Software\Vendor[\Product] (not Microsoft, Classes, Policies,
     /// WOW6432Node alone), its own uninstall entry, or HKCR\Applications\&lt;exe&gt;. Anything broader would let a
-    /// package write keys of other programs or of Windows.
+    /// package write keys of other programs or of Windows; anything deeper is a part of another program, and the
+    /// export never takes it (WindowsExporter.FindRegistryKeys).
     /// </summary>
     public static bool IsAllowedRoot(string root, out string reason)
     {
@@ -147,11 +219,7 @@ public static class RegistryGuard
             return ok;
         }
         // parts: hive, Software, [WOW6432Node], vendor...
-        var index = 2;
-        if (parts.Length > index && parts[index].Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase))
-        {
-            index++;
-        }
+        var index = VendorIndex(parts);
         if (parts.Length <= index)
         {
             reason = "zu breiter Registry-Bereich";
@@ -169,6 +237,11 @@ public static class RegistryGuard
         if (notVendors.Contains(vendor, StringComparer.OrdinalIgnoreCase))
         {
             reason = $"Software\\{vendor} gehört keinem einzelnen Programm";
+            return false;
+        }
+        if (parts.Length > index + 2)
+        {
+            reason = "tiefer als Hersteller\\Programm: gehört zu einem anderen Programm";
             return false;
         }
         reason = "";

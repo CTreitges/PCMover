@@ -85,17 +85,22 @@ public static class RegistryIo
     /// <summary>
     /// Writes allowed keys. Only values named in the dump are set; other values of the target key stay (data kept).
     /// The previous values go to <paramref name="backup"/>. Returns written and blocked key counts.
+    /// An uninstall entry the target already has keeps its commands, and belongs to <paramref name="programName"/> or
+    /// is left alone: its ID in the package may be the ID of another program.
     /// </summary>
-    public static (int Written, List<string> Blocked) Import(RegistryDump dump, IReadOnlyList<string> programRoots, Func<string, bool> include, bool isAdmin, RegistryDump backup)
+    public static (int Written, List<string> Blocked) Import(RegistryDump dump, string programName, IReadOnlyList<string> programRoots, Func<string, bool> include, bool isAdmin, RegistryDump backup)
     {
         var written = 0;
         var blocked = new List<string>();
+        // Looked up before the first write to an entry: afterwards it would carry the values of the package. Compared
+        // exactly, because .NET and Windows disagree on the case of some letters (micro sign and Greek mu).
+        var entries = new Dictionary<string, EntryState>(StringComparer.Ordinal);
         foreach (var keyDump in dump.Keys)
         {
             var path = RegistryGuard.Normalize(keyDump.Path);
             if (!RegistryGuard.IsAllowed(path, programRoots, out _))
             {
-                blocked.Add(path);
+                blocked.Add(Printable(path));
                 continue;
             }
             if (!include(path))
@@ -110,10 +115,32 @@ public static class RegistryIo
                 blocked.Add(path);
                 continue;
             }
+            var state = EntryState.New;
+            if (RegistryGuard.UninstallEntryOf(path) is { } entry && !entries.TryGetValue(entry, out state))
+            {
+                using var existing = root.OpenSubKey(entry[(hive.Length + 1)..]);
+                state = existing is null ? EntryState.New
+                    : PackageRules.IsSameProgram(programName, existing.GetValue("DisplayName") as string) ? EntryState.Own : EntryState.Foreign;
+                entries[entry] = state;
+            }
+            if (state == EntryState.Foreign)
+            {
+                blocked.Add(path);
+                continue;
+            }
             using var key = root.CreateSubKey(sub, writable: true);
             var previous = new RegistryKeyDump { Path = path };
             foreach (var value in keyDump.Values)
             {
+                if (!RegistryGuard.IsValidValueName(value.Name))
+                {
+                    blocked.Add(Printable($"{path} (Wert „{value.Name}“)"));
+                    continue;
+                }
+                if (state == EntryState.Own && PackageRules.UninstallCommands.Contains(value.Name))
+                {
+                    continue;
+                }
                 if (key.GetValueNames().Contains(value.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     previous.Values.Add(ToDump(value.Name, key.GetValueKind(value.Name), key.GetValue(value.Name, null, RegistryValueOptions.DoNotExpandEnvironmentNames)));
@@ -128,6 +155,17 @@ public static class RegistryIo
             written++;
         }
         return (written, blocked);
+    }
+
+    /// <summary>A name from the package on one line, for the log and the report.</summary>
+    private static string Printable(string name) => string.Concat(name.Select(c => char.IsControl(c) ? '?' : c));
+
+    /// <summary>Uninstall entry on the target PC: not there yet, of the program of the package, or of another one.</summary>
+    private enum EntryState
+    {
+        New,
+        Own,
+        Foreign,
     }
 
     private static (object Data, RegistryValueKind Kind) FromDump(RegistryValueDump value) => value.Kind switch

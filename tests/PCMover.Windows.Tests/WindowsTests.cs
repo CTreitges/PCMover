@@ -184,7 +184,7 @@ public sealed class RegistryIoTests : IDisposable
             key.SetValue("Text", "alt");
         }
         var backup = new RegistryDump();
-        var (written, blocked) = RegistryIo.Import(dump, [$@"HKCU\{_keyName}"], _ => true, isAdmin: false, backup);
+        var (written, blocked) = RegistryIo.Import(dump, "PCMoverTests", [$@"HKCU\{_keyName}"], _ => true, isAdmin: false, backup);
 
         Assert.Equal(2, written);
         Assert.Empty(blocked);
@@ -207,7 +207,7 @@ public sealed class RegistryIoTests : IDisposable
         {
             Keys = [new RegistryKeyDump { Path = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", Values = [new RegistryValueDump { Name = "PCMoverTestEvil", Data = "x" }] }],
         };
-        var (written, blocked) = RegistryIo.Import(dump, [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"], _ => true, isAdmin: false, new RegistryDump());
+        var (written, blocked) = RegistryIo.Import(dump, "PCMoverTests", [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"], _ => true, isAdmin: false, new RegistryDump());
         Assert.Equal(0, written);
         Assert.Single(blocked);
         using var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");

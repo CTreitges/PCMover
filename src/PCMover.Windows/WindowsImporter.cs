@@ -128,7 +128,7 @@ public static class WindowsImporter
             var settingsOnly = installedByWinget || choice == ConflictChoice.SettingsOnly;
             foreach (var dump in dumps)
             {
-                var (count, blockedKeys) = RegistryIo.Import(dump, report.ProgramRegistryRoots, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
+                var (count, blockedKeys) = RegistryIo.Import(dump, manifest.ProgramName, report.ProgramRegistryRoots, key => IncludeKey(key, settingsOnly), isAdmin, registryBackup);
                 written += count;
                 blocked.AddRange(blockedKeys);
             }
