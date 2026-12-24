@@ -13,10 +13,10 @@ namespace PCMover.Windows;
 /// <param name="Owner">The program Windows lists there, for example another version of the one in the package; null if it lists none.</param>
 public sealed record OccupiedFolder(string Target, string Path, string? Owner)
 {
-    /// <summary>Always with the target: the folder around it may be the one of a vendor.</summary>
-    public string Description =>
+    /// <summary>Always with the target: the folder around it may be the one of a vendor. The target comes from the package, so nothing in it may turn the line around.</summary>
+    public string Description => ReportText.OneLine(
         (Path.Equals(Target, StringComparison.OrdinalIgnoreCase) ? $"Der Ordner „{Target}“ enthält schon Dateien" : $"Der Ordner „{Target}“ liegt in „{Path}“, und dort gibt es schon Dateien")
-        + (Owner is null ? ", zu denen Windows kein Programm nennt" : $" von „{Owner}“");
+        + (Owner is null ? ", zu denen Windows kein Programm nennt" : $" von „{Owner}“"));
 
     /// <param name="replaced">The installed program the user agreed to replace; null if the program counts as not installed.</param>
     /// <param name="resolveRoot">Where the roots are; a test gives folders of its own.</param>

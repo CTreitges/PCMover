@@ -106,6 +106,17 @@ public sealed class OccupiedFolderTests : IDisposable
     }
 
     [Fact]
+    public void ThePathFromThePackageDoesNotTurnTheQuestionAround()
+    {
+        File.WriteAllText(Path.Combine(Folder("Maker"), "readme.txt"), "");
+
+        var found = OccupiedFolder.Find(Package("Foo", KnownRoot.ProgramFiles, "Maker\\New\u202E"), null, [], Root)!;
+
+        Assert.DoesNotContain('\u202E', found.Description);
+        Assert.Contains(@"Maker\New?", found.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WithoutProgramFilesNobodyIsAsked()
     {
         File.WriteAllText(Path.Combine(Folder("Foo"), "foo.exe"), "");
