@@ -29,7 +29,7 @@ public static class ServiceScanner
                 var start = key.GetValue("Start") is int s ? s : 3;
                 var (exe, args) = ParseImagePath(imagePath, type);
                 list.Add(new ServiceInfo(name, key.GetValue("DisplayName") as string, exe, args, type, start,
-                    // Windows runs a service without this value as LocalSystem.
+                    // Windows runs a service without this value as LocalSystem, a user service as the signed-in user.
                     key.GetValue("ObjectName") as string ?? ServiceAccounts.LocalSystem));
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -41,6 +41,9 @@ public static class ServiceScanner
     }
 
     public static bool IsDriver(int type) => (type & 0x3) != 0;
+
+    /// <summary>Per-user service (SERVICE_USER_SERVICE): Windows starts it as the signed-in user, whatever its account says.</summary>
+    public static bool IsUserService(int type) => (type & 0x40) != 0;
 
     public static string StartModeName(int start) => start switch
     {

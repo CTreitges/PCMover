@@ -156,7 +156,7 @@ public static class WindowsImporter
                 if (!installedByWinget)
                 {
                     var external = report.ExternalCommands.ToHashSet();
-                    await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, token).ConfigureAwait(false);
+                    await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, RunServiceControl, token).ConfigureAwait(false);
                     await RegisterTasksAsync(report.TaskXml, report.ProgramFiles, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
                 }
             }
@@ -270,20 +270,30 @@ public static class WindowsImporter
     /// <summary>Account to create a service with; null = the service is not created. The note goes to the report.</summary>
     internal static (string? Account, string? Note) AccountFor(ServiceEntry service)
     {
+        // Before the account: such a service may name LocalSystem or nothing, and older packages carry the type as well.
+        if (ServiceScanner.IsUserService(service.ServiceType))
+        {
+            return (null, $"Dienst {service.Name} nicht angelegt: Er läuft als angemeldeter Benutzer, das überträgt PCMover nicht. Bitte das Programm neu installieren");
+        }
         if (service.Account is null)
         {
             return (ServiceAccounts.LocalSystem, $"Dienst {service.Name}: Das Paket nennt kein Konto (ältere PCMover-Version), er läuft als LocalSystem");
         }
         var account = ServiceAccounts.Transferable(service.Account, service.Name);
         return (account, account is null
-            ? $"Dienst {service.Name} nicht angelegt: Er lief unter dem Konto „{service.Account}“, dessen Passwort nicht im Paket steht. Bitte das Programm neu installieren oder den Dienst von Hand einrichten"
+            ? $"Dienst {service.Name} nicht angelegt: Er lief unter dem Konto „{string.Concat(service.Account.Where(c => !char.IsControl(c)))}“, das überträgt PCMover nicht. Bitte das Programm neu installieren oder den Dienst von Hand einrichten"
             : null);
     }
 
     internal static string[] CreateArguments(ServiceEntry service, string binPath, string account) =>
         ["create", service.Name, "binPath=", binPath, "start=", service.StartMode, "DisplayName=", service.DisplayName ?? service.Name, "obj=", account];
 
-    private static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, HashSet<string> external, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    private static Task<ProcessResult> RunServiceControl(string[] arguments, CancellationToken token) =>
+        ProcessRunner.RunAsync(SystemTools.ServiceControl, arguments, token, TimeSpan.FromMinutes(1));
+
+    /// <param name="serviceControl">Runs sc.exe; tests look at the calls instead of creating services.</param>
+    internal static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, HashSet<string> external, ImportOptions options, OperationLog log, List<string> notes,
+        Func<string[], CancellationToken, Task<ProcessResult>> serviceControl, CancellationToken token)
     {
         var existing = ServiceScanner.ReadAll().Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var service in manifest.Services)
@@ -301,19 +311,15 @@ public static class WindowsImporter
                 continue;
             }
             var (account, accountNote) = AccountFor(service);
-            if (accountNote is not null)
-            {
-                notes.Add(accountNote);
-            }
             if (account is null)
             {
-                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "eigenes Konto, Passwort nicht im Paket");
+                notes.Add(accountNote!);
+                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "Konto nicht übertragbar");
                 continue;
             }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
-            var create = await ProcessRunner.RunAsync(SystemTools.ServiceControl,
-                CreateArguments(service, binPath, account), token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            var create = await serviceControl(CreateArguments(service, binPath, account), token).ConfigureAwait(false);
             if (create.ExitCode != 0)
             {
                 log.Write(LogEvent.Failed, $"Dienst {service.Name}", create.Output.Trim());
@@ -321,9 +327,13 @@ public static class WindowsImporter
                 continue;
             }
             log.Write(LogEvent.Copied, $"Dienst {service.Name}", $"Start {service.StartMode}, Konto {account}");
+            if (accountNote is not null)
+            {
+                notes.Add(accountNote);
+            }
             if (service.StartMode == "auto")
             {
-                var start = await ProcessRunner.RunAsync(SystemTools.ServiceControl, ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                var start = await serviceControl(["start", service.Name], token).ConfigureAwait(false);
                 if (start.ExitCode != 0)
                 {
                     notes.Add($"Dienst {service.Name} angelegt, Start fehlgeschlagen (sc {start.ExitCode}); nach Neustart erneut prüfen");

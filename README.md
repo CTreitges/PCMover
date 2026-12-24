@@ -58,7 +58,8 @@ Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch
 ## Was ein Paket enthält (Format v3)
 
 - `manifest.json` mit `formatVersion: 3`: Programmname, Version, winget-ID, Installationsort, Ampel, Liste aller
-  Dateien mit Größe und SHA-256, PATH-Einträge, Dienste, geplante Aufgaben.
+  Dateien mit Größe und SHA-256, PATH-Einträge, Dienste mit dem Namen ihres Kontos, geplante
+  Aufgaben.
 - Programmordner (nur beim Datei-Klon), AppData (Roaming, Local, LocalLow), Registry-Schlüssel des Programms
   (`registry/registry.json`), Verknüpfungen aus Startmenü und Desktop, Aufgaben als XML.
 - `export_log.txt`: jede Komponente steht genau einmal darin (kopiert, übersprungen oder Fehler).
@@ -82,8 +83,8 @@ versehentlich geänderte Dateien. Sie erkennt nicht, wenn jemand Dateien und Man
 deshalb so vertrauenswürdig wie der Ort, an dem es liegt: Importiere nur Pakete, die du selbst exportiert hast, und
 bewahre sie dort auf, wo sonst niemand schreiben kann (kein gemeinsamer Netz- oder Cloud-Ordner, kein Ordner direkt
 unter `C:\`). Ein Import legt Programmdateien, Verknüpfungen, Dienste und Aufgaben an; Dienste laufen mit
-dem Konto aus dem Paket, oft mit Systemrechten. Lief ein Dienst unter einem eigenen Benutzerkonto, legt der Import ihn
-nicht an und nennt ihn im Bericht: Das Passwort steht nicht im Paket.
+dem Konto aus dem Paket, oft mit Systemrechten. Lief ein Dienst unter einem Benutzerkonto, legt der Import ihn nicht an
+und nennt ihn im Bericht: Das Passwort steht nicht im Paket.
 
 ## Kommandozeile
 

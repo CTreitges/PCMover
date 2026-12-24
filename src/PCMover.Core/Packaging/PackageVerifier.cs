@@ -140,8 +140,15 @@ public static class PackageVerifier
                 .Select(k => RegistryGuard.Normalize(k.Path)));
         }
 
+        var serviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var service in manifest.Services)
         {
+            // As with the files above: the log keeps one line per service, so it would name the first entry only.
+            if (!serviceNames.Add(service.Name))
+            {
+                errors.Add($"Dienst {service.Name} steht mehrfach im Paket");
+                continue;
+            }
             if (service.ServiceType is 1 or 2)
             {
                 errors.Add($"Treiber-Dienst {service.Name} kann nicht importiert werden");

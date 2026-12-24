@@ -121,11 +121,13 @@ $checks['PCMover Test App'] = @{
 "Test App: $appOut"
 $service = Get-Service PCMoverTestSvc -ErrorAction SilentlyContinue
 $serviceAccount = (Get-CimInstance Win32_Service -Filter "Name='PCMoverTestSvc'").StartName
-"Dienstkonto: $serviceAccount"
+$packedAccounts = @((Get-Content "$Packages\PCMover Test Service\manifest.json" -Raw | ConvertFrom-Json).services | ForEach-Object { "$($_.name)=$($_.account)" })
+$ownLeftOut = $packedAccounts -contains 'PCMoverTestOwnSvc=.\pcmovertest' -and $null -eq (Get-Service PCMoverTestOwnSvc -ErrorAction SilentlyContinue)
+"Dienstkonto: $serviceAccount, im Paket $($packedAccounts -join ', '), Dienst mit eigenem Konto ausgelassen: $ownLeftOut"
 $task = Get-ScheduledTask -TaskName PCMoverTestTask -ErrorAction SilentlyContinue
 $checks['PCMover Test Service'] = @{
     Start = $service.Status -eq 'Running'
-    Settings = $null -ne $task -and $service.StartType -eq 'Automatic' -and $serviceAccount -eq 'NT AUTHORITY\LocalService'
+    Settings = $null -ne $task -and $service.StartType -eq 'Automatic' -and $serviceAccount -eq 'NT AUTHORITY\LocalService' -and $ownLeftOut
 }
 
 $started = @($checks.Values | Where-Object { $_.Start }).Count

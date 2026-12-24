@@ -33,6 +33,28 @@ public class ServiceAccountTests
         Assert.Null(ServiceAccounts.Transferable(account, "FooSvc"));
 
     [Fact]
+    public async Task AServiceNamedTwiceIsRejected()
+    {
+        var package = Directory.CreateTempSubdirectory("pcmover-services-");
+        try
+        {
+            var manifest = new PackageManifest
+            {
+                ProgramName = "Foo",
+                Services = [new ServiceEntry { Name = "FooSvc", Account = @".\backup" }, new ServiceEntry { Name = "foosvc", Account = ServiceAccounts.LocalSystem }],
+            };
+
+            var report = await PackageVerifier.VerifyAsync(package.FullName, manifest, EmptyPc.Resolve, null, CancellationToken.None);
+
+            Assert.Contains(report.Errors, e => e.Contains("foosvc steht mehrfach"));
+        }
+        finally
+        {
+            package.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void AccountTravelsInTheManifestAndIsMissingInOlderOnes()
     {
         var json = JsonSerializer.Serialize(new ServiceEntry { Name = "FooSvc", Account = ServiceAccounts.LocalService }, ManifestStore.JsonOptions);

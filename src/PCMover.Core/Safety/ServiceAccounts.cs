@@ -24,7 +24,8 @@ public static class ServiceAccounts
 
     /// <summary>
     /// The account to create the service with: a built-in one or the service's own virtual account (NT SERVICE\name).
-    /// Null for every other account: its password is not in the package, and LocalSystem is no replacement.
+    /// Null for every other account: the target PC does not know it or needs its password, and LocalSystem is no
+    /// replacement.
     /// </summary>
     public static string? Transferable(string? account, string serviceName)
     {
@@ -32,11 +33,11 @@ public static class ServiceAccounts
         {
             return null;
         }
-        if (BuiltIn.TryGetValue(account.Trim(), out var builtIn))
+        if (BuiltIn.TryGetValue(account, out var builtIn))
         {
             return builtIn;
         }
         var own = $@"NT SERVICE\{serviceName}";
-        return account.Trim().Equals(own, StringComparison.OrdinalIgnoreCase) ? own : null;
+        return account.Equals(own, StringComparison.OrdinalIgnoreCase) ? own : null;
     }
 }
