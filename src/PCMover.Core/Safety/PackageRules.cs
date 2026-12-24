@@ -280,11 +280,12 @@ public static class PackageRules
     /// has: uninstalling that program would then run a command from the package (review round 3, N1).
     /// </summary>
     public static readonly IReadOnlySet<string> UninstallCommands =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "UninstallString", "QuietUninstallString", "ModifyPath" };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "UninstallString", "QuietUninstallString", "ModifyPath", "BundleCachePath" };
 
     /// <summary>
     /// True if an uninstall entry of the target PC belongs to the program of the package. Compared without version and
-    /// language ("Foo 1.2" and "Foo 1.3"); a name without such a short form ("Microsoft 365") must be the same.
+    /// brackets ("Foo 1.2 (x64 de)" and "Foo 1.3"); a name without such a short form ("Microsoft 365") must be the same.
+    /// An entry without a name counts as another program.
     /// </summary>
     public static bool IsSameProgram(string programName, string? targetName)
     {

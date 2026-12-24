@@ -1,5 +1,8 @@
 using Microsoft.Win32;
+using PCMover.Core.Jobs;
+using PCMover.Core.Logging;
 using PCMover.Core.Model;
+using PCMover.Core.Packaging;
 using PCMover.Windows;
 
 namespace PCMover.Windows.Tests;
@@ -28,9 +31,8 @@ public sealed class UninstallEntryTests : IDisposable
         Assert.Null(Registry.CurrentUser.OpenSubKey($@"{_entry}\Sub"));
     }
 
-    // The first dump of the entry must not make it look like an entry of the package for the second one.
     [Fact]
-    public void NamingTheEntryTwiceDoesNotOpenIt()
+    public void NamingAForeignEntryTwiceDoesNotOpenIt()
     {
         Existing("Adobe Acrobat Reader");
 
@@ -40,18 +42,78 @@ public sealed class UninstallEntryTests : IDisposable
         Assert.Equal("original", Value("UninstallString"));
     }
 
+    // What counts is the entry before the import: its own first dump does not turn a new entry into an existing one.
+    [Fact]
+    public void ANewEntryNamedTwiceIsWrittenWhole()
+    {
+        var (written, _) = Import("Foo", new RegistryKeyDump { Path = $@"HKCU\{_entry}", Values = [Text("DisplayName", "Foo")] }, Entry("Foo"));
+
+        Assert.Equal(2, written);
+        Assert.Equal("from package", Value("UninstallString"));
+    }
+
+    // Windows reads a value name only up to a NUL character: "UninstallString\0x" would replace UninstallString.
+    [Fact]
+    public void AValueNameWithANulCharacterIsNotWritten()
+    {
+        Existing("Foo 1.2");
+
+        var (_, blocked) = Import("Foo", new RegistryKeyDump { Path = $@"HKCU\{_entry}", Values = [Text("UninstallString\0x", "evil"), Text("Publisher", "Foo GmbH")] });
+
+        Assert.Equal("original", Value("UninstallString"));
+        Assert.Equal("Foo GmbH", Value("Publisher"));
+        Assert.Contains(blocked, b => b.StartsWith($@"HKCU\{_entry}", StringComparison.Ordinal) && b.Contains("UninstallString"));
+        Assert.DoesNotContain(blocked, b => b.Any(char.IsControl));
+    }
+
+    // The whole import, so that the name of the package reaches the comparison.
+    [Theory]
+    [InlineData("Foo 1.2", "Foo GmbH")]
+    [InlineData("Adobe Acrobat Reader", null)]
+    public async Task ImportComparesTheEntryWithTheNameOfThePackage(string existing, string? publisher)
+    {
+        Existing(existing);
+        var work = Directory.CreateTempSubdirectory("pcmover-uninstall-");
+        try
+        {
+            var package = Path.Combine(work.FullName, "pkg");
+            Directory.CreateDirectory(package);
+            var plan = new ExportPlan
+            {
+                Manifest = new PackageManifest { ProgramName = "Foo 1.3", RegistryRoots = [$@"HKCU\{_entry}"] },
+                Registry = new RegistryDump { Keys = [Entry("Foo 1.3")] },
+            };
+            using var log = new OperationLog(null);
+            var options = new ImportOptions { BackupRoot = Path.Combine(work.FullName, "backup"), UseWinget = false };
+            await new JobQueue<int>(1).RunAsync([new JobItem<int>("Foo", 1, 0)], (_, ctx) => PackageWriter.WriteAsync(plan, package, ctx, log), null, CancellationToken.None);
+            var results = await new JobQueue<int>(1).RunAsync([new JobItem<int>("Foo", 1, 0)],
+                (_, ctx) => WindowsImporter.ImportAsync(package, options, ctx, log), null, CancellationToken.None);
+
+            Assert.True(results[0].Error is null, results[0].Error);
+            Assert.Equal(publisher, Value("Publisher"));
+            Assert.Equal("original", Value("UninstallString"));
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void OwnEntryIsUpdatedButKeepsItsCommands()
     {
         Existing("Foo 1.2");
 
-        var (written, blocked) = Import("Foo 1.3", Entry("Foo 1.3"));
+        var backup = new RegistryDump();
+        var (written, blocked) = Import("Foo 1.3", backup, Entry("Foo 1.3"));
 
         Assert.Equal(1, written);
         Assert.Empty(blocked);
         Assert.Equal("Foo 1.3", Value("DisplayName"));
         Assert.Equal("Foo GmbH", Value("Publisher"));
-        Assert.All(["UninstallString", "QuietUninstallString", "ModifyPath"], name => Assert.Equal("original", Value(name)));
+        Assert.All(["UninstallString", "QuietUninstallString", "ModifyPath", "BundleCachePath"], name => Assert.Equal("original", Value(name)));
+        // Saved is what was replaced, not what stayed.
+        Assert.Equal(["Foo 1.2"], backup.Keys.SelectMany(k => k.Values).Select(v => v.Data));
     }
 
     [Fact]
@@ -69,7 +131,7 @@ public sealed class UninstallEntryTests : IDisposable
     {
         using var key = Registry.CurrentUser.CreateSubKey(_entry);
         key.SetValue("DisplayName", displayName);
-        foreach (var name in new[] { "UninstallString", "QuietUninstallString", "ModifyPath" })
+        foreach (var name in new[] { "UninstallString", "QuietUninstallString", "ModifyPath", "BundleCachePath" })
         {
             key.SetValue(name, "original");
         }
@@ -82,13 +144,16 @@ public sealed class UninstallEntryTests : IDisposable
         [
             Text("DisplayName", displayName), Text("Publisher", "Foo GmbH"), Text("UninstallString", "from package"),
             Text("quietuninstallstring", "from package"), Text("ModifyPath", "from package"),
+            Text("BundleCachePath", "from package"),
         ],
     };
 
     private static RegistryValueDump Text(string name, string data) => new() { Name = name, Kind = "String", Data = data };
 
-    private (int Written, List<string> Blocked) Import(string programName, params RegistryKeyDump[] keys) =>
-        RegistryIo.Import(new RegistryDump { Keys = [.. keys] }, programName, [$@"HKCU\{_entry}"], _ => true, isAdmin: false, new RegistryDump());
+    private (int Written, List<string> Blocked) Import(string programName, params RegistryKeyDump[] keys) => Import(programName, new RegistryDump(), keys);
+
+    private (int Written, List<string> Blocked) Import(string programName, RegistryDump backup, params RegistryKeyDump[] keys) =>
+        RegistryIo.Import(new RegistryDump { Keys = [.. keys] }, programName, [$@"HKCU\{_entry}"], _ => true, isAdmin: false, backup);
 
     private object? Value(string name)
     {

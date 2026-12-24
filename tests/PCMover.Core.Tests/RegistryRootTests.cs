@@ -41,6 +41,25 @@ public sealed class RegistryRootTests : IDisposable
     [InlineData("ODBCINST.INI", @"HKLM\Software\ODBC\ODBCINST.INI", @"HKLM\Software\ODBC\ODBCINST.INI\SQL Server")]
     [InlineData("ODBC", @"HKCU\Software\ODBC", @"HKCU\Software\ODBC\ODBC.INI\Kasse")]
     [InlineData("Java Runtime Environment", @"HKLM\Software\JavaSoft\Java Runtime Environment", @"HKLM\Software\JavaSoft\Java Runtime Environment\1.8")]
+    [InlineData("dotnet", @"HKLM\Software\dotnet", @"HKLM\Software\dotnet\Setup\InstalledVersions\x64")]
+    [InlineData("MediaSDK", @"HKCU\Software\Intel\MediaSDK", @"HKCU\Software\Intel\MediaSDK\Dispatch\1")]
+    [InlineData("Mozilla", @"HKCU\Software\Mozilla", @"HKCU\Software\Mozilla\PKCS11Modules\evil")]
+    [InlineData("ASIO", @"HKLM\Software\ASIO", @"HKLM\Software\ASIO\Driver")]
+    [InlineData("VST", @"HKCU\Software\VST", @"HKCU\Software\VST\Sub")]
+    [InlineData("MozillaPlugins", @"HKCU\Software\MozillaPlugins", @"HKCU\Software\MozillaPlugins\@evil")]
+    [InlineData("LibreWolf", @"HKCU\Software\LibreWolf", @"HKCU\Software\LibreWolf\NativeMessagingHosts\evil")]
+    [InlineData("Chromium", @"HKCU\Software\Chromium", @"HKCU\Software\Chromium\Extensions\abc")]
+    [InlineData("Vivaldi", @"HKCU\Software\Vivaldi", @"HKCU\Software\Vivaldi\Extensions\abc")]
+    [InlineData("Opera Software", @"HKCU\Software\Opera Software", @"HKCU\Software\Opera Software\Extensions\abc")]
+    [InlineData("Yandex", @"HKCU\Software\Yandex", @"HKCU\Software\Yandex\YandexBrowser\Extensions\abc")]
+    // The registry does not distinguish case.
+    [InlineData("vulkan", @"hkcu\SOFTWARE\KHRONOS\VULKAN", @"HKCU\SOFTWARE\KHRONOS\VULKAN\IMPLICITLAYERS")]
+    [InlineData("mediasdk", @"HKCU\software\INTEL\mediasdk", @"HKCU\software\INTEL\mediasdk\Dispatch")]
+    [InlineData("Chrome", @"HKCU\software\google\chrome", @"HKCU\software\google\chrome\nativemessaginghosts\evil")]
+    [InlineData("Mozilla", @"HKCU\Software\mozilla", @"HKCU\Software\mozilla\firefox\EXTENSIONS")]
+    // Windows reads a name only up to a NUL character, so this is the key "Extensions".
+    [InlineData("Mozilla", @"HKCU\Software\Mozilla", "HKCU\\Software\\Mozilla\\Firefox\\Extensions\0")]
+    [InlineData("Mozilla", @"HKCU\Software\Mozilla", "HKCU\\Software\\Mozilla\\Firefox\\Extensions\0x\\y")]
     // Deeper than the export ever goes: a part of another program.
     [InlineData("Plugins", @"HKCU\Software\Foreign\Tool\Plugins", @"HKCU\Software\Foreign\Tool\Plugins\evil")]
     [InlineData("Plugins", @"HKLM\Software\WOW6432Node\Foreign\Tool\Plugins", @"HKLM\Software\WOW6432Node\Foreign\Tool\Plugins\evil")]
@@ -62,6 +81,7 @@ public sealed class RegistryRootTests : IDisposable
     // "Extensions" is a load point of browsers only; other programs keep keys of that name.
     [InlineData("Foo Editor", @"HKCU\Software\Vendor\Foo Editor", @"HKCU\Software\Vendor\Foo Editor\Extensions")]
     [InlineData("KhronosTool", @"HKCU\Software\KhronosTool", @"HKCU\Software\KhronosTool\Vulkan")]
+    [InlineData("Driver Assistant", @"HKLM\Software\Intel\Driver Assistant", @"HKLM\Software\Intel\Driver Assistant\MediaSDK")]
     public async Task RealProgramsKeepTheirKeys(string programName, string root, string key)
     {
         var report = await Verify(programName, root, key);
@@ -86,6 +106,7 @@ public sealed class RegistryRootTests : IDisposable
     [InlineData(@"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A}", @"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A}")]
     [InlineData(@"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Foo\Sub\Key", @"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Foo")]
     [InlineData(@"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Foo", @"HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Foo")]
+    [InlineData(@"HKLM\software\MICROSOFT\windows\currentversion\UNINSTALL\Foo", @"HKLM\software\MICROSOFT\windows\currentversion\UNINSTALL\Foo")]
     [InlineData(@"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall", null)]
     [InlineData(@"HKCU\Software\Foo\CurrentVersion\Uninstall\Bar", null)]
     public void UninstallEntryIsFoundAlsoFromBelow(string key, string? entry) =>

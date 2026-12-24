@@ -64,11 +64,18 @@ public static class RegistryGuard
     ];
 
     /// <summary>
-    /// Vendor keys below Software that belong to no program: every program that uses the interface loads the files
-    /// named there (Vulkan and OpenXR layers, OpenCL and ODBC drivers, the Java runtime). A package only has to call
-    /// itself "Vulkan" to claim one of them, so they are blocked whatever the program is called (review round 3, N1).
+    /// Keys below Software that belong to no program: every program that uses the interface loads the files named there
+    /// (Vulkan and OpenXR layers, OpenCL, ODBC, video and audio drivers, the Java and .NET runtimes, plugins). A package
+    /// only has to call itself "Vulkan" to claim one of them, so they are blocked whatever the program is called (review
+    /// round 3, N1).
     /// </summary>
-    private static readonly HashSet<string> SharedLoadKeys = new(StringComparer.OrdinalIgnoreCase) { "Khronos", "ODBC", "JavaSoft" };
+    private static readonly HashSet<string> SharedLoadKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Khronos", "ODBC", "JavaSoft", "dotnet", @"Intel\MediaSDK", "ASIO", "VST", "MozillaPlugins",
+    };
+
+    /// <summary>Browsers start the programs and load the modules named below these keys for their extensions.</summary>
+    private static readonly HashSet<string> BrowserHostKeys = new(StringComparer.OrdinalIgnoreCase) { "NativeMessagingHosts", "PKCS11Modules" };
 
     /// <summary>Browsers install the extensions named in a key "Extensions" below their vendor key.</summary>
     private static readonly HashSet<string> BrowserVendors = new(StringComparer.OrdinalIgnoreCase)
@@ -107,9 +114,10 @@ public static class RegistryGuard
         var path = Normalize(keyPath);
         var segments = path.Split('\\');
         // .NET CreateSubKey drops empty parts ("Software\\Microsoft" becomes Software\Microsoft): check what is written.
-        if (segments.Any(segment => segment == ".." || segment.Length == 0 || segment.Trim().Length != segment.Length))
+        // Windows reads a name only up to a NUL character: "Run\0x" would be the key Run.
+        if (segments.Any(segment => segment == ".." || segment.Length == 0 || segment.Trim().Length != segment.Length || segment.Any(char.IsControl)))
         {
-            reason = "ungültiger Schlüsselpfad (leerer Teil, Leerzeichen am Rand oder ..)";
+            reason = "ungültiger Schlüsselpfad (leerer Teil, Leerzeichen am Rand, Steuerzeichen oder ..)";
             return false;
         }
         var isClasses = segments[0].Equals("HKCR", StringComparison.OrdinalIgnoreCase)
@@ -154,14 +162,14 @@ public static class RegistryGuard
         {
             return null;
         }
-        if (SharedLoadKeys.Contains(segments[vendor]))
+        var product = string.Join('\\', segments.Skip(vendor).Take(2));
+        if (SharedLoadKeys.Contains(segments[vendor]) || SharedLoadKeys.Contains(product))
         {
-            return segments[vendor];
+            return product;
         }
-        // Browsers start the programs named here for their extensions.
-        if (segments.Skip(vendor).Contains("NativeMessagingHosts", StringComparer.OrdinalIgnoreCase))
+        if (segments.Skip(vendor).FirstOrDefault(BrowserHostKeys.Contains) is { } hosts)
         {
-            return "NativeMessagingHosts";
+            return hosts;
         }
         return BrowserVendors.Contains(segments[vendor]) && segments.Skip(vendor + 1).Contains("Extensions", StringComparer.OrdinalIgnoreCase)
             ? $"{segments[vendor]}\\…\\Extensions"
@@ -171,6 +179,9 @@ public static class RegistryGuard
     /// <summary>Position of the vendor in hive\Software\[WOW6432Node\]vendor.</summary>
     private static int VendorIndex(string[] segments) =>
         segments.Length > 2 && segments[2].Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
+
+    /// <summary>A value name without control characters; Windows reads "UninstallString\0x" as UninstallString.</summary>
+    public static bool IsValidValueName(string name) => !name.Any(char.IsControl);
 
     /// <summary>The uninstall entry a key is or lies in (…\CurrentVersion\Uninstall\&lt;id&gt;); null for every other key.</summary>
     public static string? UninstallEntryOf(string keyPath)

@@ -131,6 +131,11 @@ public static class RegistryIo
             var previous = new RegistryKeyDump { Path = path };
             foreach (var value in keyDump.Values)
             {
+                if (!RegistryGuard.IsValidValueName(value.Name))
+                {
+                    blocked.Add($"{path} (Wert „{string.Concat(value.Name.Select(c => char.IsControl(c) ? '?' : c))}“)");
+                    continue;
+                }
                 if (state == EntryState.Own && PackageRules.UninstallCommands.Contains(value.Name))
                 {
                     continue;
