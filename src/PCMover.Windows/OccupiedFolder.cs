@@ -8,7 +8,7 @@ namespace PCMover.Windows;
 /// their folder (PowerShell, Node.js), so <see cref="WindowsImporter.ForeignOwner"/> finds no owner for it. It may as well
 /// be what an uninstalled program left behind, therefore the import asks instead of refusing the package.
 /// </summary>
-/// <param name="Owner">Another version of the program in the package that Windows lists there; null if it lists none.</param>
+/// <param name="Owner">The program Windows lists there, for example another version of the one in the package; null if it lists none.</param>
 public sealed record OccupiedFolder(string Path, string? Owner)
 {
     public string Description => Owner is null
@@ -24,7 +24,18 @@ public sealed record OccupiedFolder(string Path, string? Owner)
             return null;
         }
         var target = PathGuard.Resolve(resolveRoot(root), manifest.InstallRelativePath);
-        if (replaced?.InstallLocation is { } own && !IsAroundARoot(own, resolveRoot) && PathGuard.RelativeIfBelow(own, target) is not null)
+        var own = replaced?.InstallLocation is { } named && !IsAroundARoot(named, resolveRoot) ? named : null;
+        // A listed folder always counts, whatever lies in it: ForeignOwner lets another version of the program pass, and the
+        // user agreed to replace one version only (PostgreSQL 16, not 17).
+        foreach (var program in installed)
+        {
+            if (!ReferenceEquals(program, replaced) && program.InstallLocation is { } location && !IsAroundARoot(location, resolveRoot)
+                && !(own is not null && PathGuard.RelativeIfBelow(own, location) is "") && InOneAnother(location, target) && Directory.Exists(location))
+            {
+                return new OccupiedFolder(PathGuard.RelativeIfBelow(location, target) is not null ? location : target, program.Name);
+            }
+        }
+        if (own is not null && PathGuard.RelativeIfBelow(own, target) is not null)
         {
             return null;
         }
@@ -32,17 +43,18 @@ public sealed record OccupiedFolder(string Path, string? Owner)
         {
             return null;
         }
-        // The program to replace may not name its folder. Then the folder has to carry its whole name, as Windows lists
-        // the program and not as the package calls itself.
-        if (replaced is not null && relative.Split('\\').Intersect(ProgramKeywords.From(replaced.Name).FullNames, StringComparer.OrdinalIgnoreCase).Any())
+        // The program to replace may not name its folder, or only the one of its installer (PowerShell: Package Cache). Then
+        // the folder has to carry its whole name, as Windows lists the program and not as the package calls itself.
+        if (replaced is not null && (own is null || replaced.InstallFolderProblem is not null) && relative.Split('\\').Intersect(ProgramKeywords.From(replaced.Name).FullNames, StringComparer.OrdinalIgnoreCase).Any())
         {
             return null;
         }
         var folder = PathGuard.Resolve(resolveRoot(root), relative);
-        var owner = installed.FirstOrDefault(p => p.InstallLocation is { } location && !IsAroundARoot(location, resolveRoot)
-            && (PathGuard.RelativeIfBelow(location, folder) is not null || PathGuard.RelativeIfBelow(folder, location) is not null));
-        return new OccupiedFolder(folder, owner?.Name);
+        return new OccupiedFolder(folder, own is not null && InOneAnother(own, folder) ? replaced!.Name : null);
     }
+
+    private static bool InOneAnother(string folder, string other) =>
+        PathGuard.RelativeIfBelow(folder, other) is not null || PathGuard.RelativeIfBelow(other, folder) is not null;
 
     /// <summary>
     /// Some entries name a whole root as their folder (Minecraft Launcher: C:\Program Files (x86)). Such an entry owns
@@ -52,8 +64,9 @@ public sealed record OccupiedFolder(string Path, string? Owner)
         Enum.GetValues<KnownRoot>().Select(resolveRoot).Any(root => root.Length > 0 && PathGuard.RelativeIfBelow(location, root) is not null);
 
     /// <summary>
-    /// The first folder on the way that is a program folder (PowerShell\7 for PowerShell\7\Modules\Foo), otherwise the
-    /// install folder itself if anything lies in it. A vendor folder that only holds other folders is free for all.
+    /// The first folder on the way that holds files (PowerShell\7 for PowerShell\7\Modules\Foo), otherwise the install
+    /// folder itself if anything lies in it. Not only programs count: JetBrains and Java keep theirs in bin. A vendor folder
+    /// that only holds other folders is free for all.
     /// </summary>
     private static string? FirstWithFiles(string root, string relativeFolder)
     {
@@ -70,7 +83,7 @@ public sealed record OccupiedFolder(string Path, string? Owner)
             {
                 var occupied = count == parts.Length
                     ? Directory.EnumerateFileSystemEntries(folder).Any()
-                    : Directory.EnumerateFiles(folder).Any(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
+                    : Directory.EnumerateFiles(folder).Any(f => !f.EndsWith(@"\desktop.ini", StringComparison.OrdinalIgnoreCase));
                 if (occupied)
                 {
                     return relative;

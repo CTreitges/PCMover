@@ -1,5 +1,6 @@
 using PCMover.Core.Model;
 using PCMover.Core.Packaging;
+using PCMover.Core.Safety;
 using PCMover.Windows;
 
 namespace PCMover.Gui;
@@ -31,6 +32,8 @@ internal sealed class ConflictDialog : Form
         {
             Name = "ConflictQuestion",
             Text = text,
+            // Names and folders may hold a "&", which a label would swallow.
+            UseMnemonic = false,
             AutoSize = true,
             MaximumSize = new Size(550, 0),
             Font = new Font(Font.FontFamily, 10, FontStyle.Bold),
@@ -61,17 +64,21 @@ internal sealed class ConflictDialog : Form
     public static ConflictChoice Ask(IWin32Window owner, PackageManifest manifest, string installedName, string backupRoot) =>
         Ask(owner, new ConflictDialog("Programm schon installiert",
             installedName.Equals(manifest.ProgramName, StringComparison.OrdinalIgnoreCase)
-                ? $"„{manifest.ProgramName}“ ist auf diesem PC schon installiert. Was soll PCMover tun?"
-                : $"„{manifest.ProgramName}“ ist auf diesem PC schon installiert (als „{installedName}“). Was soll PCMover tun?",
+                ? $"{Named(manifest)} ist auf diesem PC schon installiert. Was soll PCMover tun?"
+                : $"{Named(manifest)} ist auf diesem PC schon installiert (als „{installedName}“). Was soll PCMover tun?",
             "Programm neu installieren bzw. Dateien ersetzen, dann Einstellungen übernehmen.",
             backupRoot));
 
-    /// <summary>The same for a folder that is there already: it may belong to another program.</summary>
+    /// <summary>The same for a folder that is there already: it may belong to another program. The folder and the warning stand in front of the text from the package.</summary>
     public static ConflictChoice Ask(IWin32Window owner, PackageManifest manifest, OccupiedFolder occupied, string backupRoot) =>
         Ask(owner, new ConflictDialog("Ordner schon vorhanden",
-            $"„{manifest.ProgramName}“ soll in einen Ordner, den es schon gibt. {occupied.Description}. Gehört er zu einem anderen Programm, bitte überspringen. Was soll PCMover tun?",
+            $"{occupied.Description}. Gehört er zu einem anderen Programm, bitte überspringen. Was soll PCMover mit {Named(manifest)} tun?",
             "In diesen Ordner schreiben und gleichnamige Dateien ersetzen, dann Einstellungen übernehmen.",
             backupRoot));
+
+    /// <summary>With the version, because two packages may carry the same name.</summary>
+    private static string Named(PackageManifest manifest) =>
+        $"„{ReportText.Printable(manifest.ProgramName)}“{(string.IsNullOrWhiteSpace(manifest.DisplayVersion) ? "" : $" (Paket mit Version {ReportText.Printable(manifest.DisplayVersion)})")}";
 
     private static ConflictChoice Ask(IWin32Window owner, ConflictDialog conflict)
     {

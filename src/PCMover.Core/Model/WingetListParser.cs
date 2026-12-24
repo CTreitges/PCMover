@@ -12,9 +12,8 @@ public static class WingetListParser
 {
     public static List<WingetEntry> Parse(string output)
     {
-        // winget draws a spinner with \r before the table; keep what follows the last \r of each line. Hidden characters in
-        // a name go, as in the scan of the programs; they take no room on the screen and would shift the columns.
-        var lines = output.Replace("\r\n", "\n").Split('\n').Select(l => ReportText.WithoutHidden(l[(l.LastIndexOf('\r') + 1)..])).ToList();
+        // winget draws a spinner with \r before the table; keep what follows the last \r of each line.
+        var lines = output.Replace("\r\n", "\n").Split('\n').Select(l => l[(l.LastIndexOf('\r') + 1)..]).ToList();
         var dashIndex = lines.FindIndex(l => l.Length > 10 && l.Trim().All(c => c == '-'));
         if (dashIndex < 1)
         {
@@ -40,10 +39,11 @@ public static class WingetListParser
             {
                 continue;
             }
-            var name = line[..starts[1]].Trim();
-            var idEnd = starts.Count > 2 ? Math.Min(starts[2], line.Length) : line.Length;
-            var id = line[starts[1]..idEnd].Trim();
-            // An ID never contains spaces; if the name pushed the columns, cut at the first space.
+            // Hidden characters go, as in the scan of the programs, but only after the cut: winget counts most of them as one
+            // column (each group of characters is at least one wide) and some as none.
+            var name = ReportText.WithoutHidden(line[..starts[1]]).Trim();
+            // An ID never contains spaces, so it ends at the first one, even if the name pushed the columns.
+            var id = ReportText.WithoutHidden(line[starts[1]..]).Trim();
             var space = id.IndexOf(' ');
             if (space > 0)
             {

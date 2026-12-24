@@ -1,3 +1,4 @@
+using PCMover.Core.Packaging;
 using PCMover.Core.Progress;
 using PCMover.Core.Safety;
 
@@ -28,20 +29,23 @@ public sealed record JobItem<T>(string Name, long EstimatedBytes, T Payload);
 /// <summary>Queue, progress and report know a job by its name only, so no two jobs of a run may share one.</summary>
 public static class JobNames
 {
-    /// <summary>Two packages may carry the same program name: the second one becomes "Foo (2)". The order stays.</summary>
+    /// <summary>
+    /// Two packages may carry the same program name: the second one becomes "Foo (2)". The order stays. Names that give the
+    /// same folder ("A:B" and "A?B") count as the same, because log and backup are named after the job.
+    /// </summary>
     public static List<JobItem<T>> MakeUnique<T>(IReadOnlyList<JobItem<T>> items)
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // A name that another package really has is not given to a second one.
-        var given = items.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var given = items.Select(i => PackageWriter.SafeFolderName(i.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var result = new List<JobItem<T>>(items.Count);
         foreach (var item in items)
         {
             var name = item.Name;
-            for (var number = 2; !used.Add(name); number++)
+            for (var number = 2; !used.Add(PackageWriter.SafeFolderName(name)); number++)
             {
                 name = $"{item.Name} ({number})";
-                if (given.Contains(name))
+                if (given.Contains(PackageWriter.SafeFolderName(name)))
                 {
                     name = item.Name;
                 }

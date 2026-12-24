@@ -133,11 +133,17 @@ public static class WindowsImporter
         if (!installedByWinget && occupied is not null)
         {
             var answer = await options.ResolveOccupiedFolder(manifest, occupied).ConfigureAwait(false);
+            // The question may have waited behind others; the program may be canceled by now.
+            token.ThrowIfCancellationRequested();
             if (answer is ConflictChoice.Skip or ConflictChoice.SettingsOnly)
             {
                 choice = answer;
                 log.Write(LogEvent.Skipped, $"{manifest.ProgramName} Programmordner", occupied.Description);
-                notes.Add($"Programmdateien nicht übertragen: {occupied.Description}");
+                notes.Add($"{(choice == ConflictChoice.Skip ? "Programm und Einstellungen übersprungen" : "Programmdateien nicht übertragen")}: {occupied.Description}");
+            }
+            else
+            {
+                notes.Add($"In einen vorhandenen Ordner geschrieben: {occupied.Description}");
             }
         }
         if (wingetProblem is not null)

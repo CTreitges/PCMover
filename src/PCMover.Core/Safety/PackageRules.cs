@@ -278,6 +278,21 @@ public static class PackageRules
         return null;
     }
 
+    /// <summary>
+    /// Why an entry of the package does not go into the PATH; null if it may. Windows splits the PATH at ";" and fills in
+    /// %VAR%: "a;\Tools" would be a second folder nobody has checked. The export leaves such an entry out.
+    /// </summary>
+    public static string? CheckPathEntry(PackageManifest manifest, PathEntry entry)
+    {
+        if (!PathGuard.IsSafeRelative(entry.RelativeToInstall, out var reason))
+        {
+            return reason;
+        }
+        return $"{manifest.InstallRelativePath}{entry.RelativeToInstall}".IndexOfAny([';', '%']) >= 0
+            ? "Semikolon oder Prozentzeichen (Windows würde im PATH einen anderen Ordner lesen)"
+            : null;
+    }
+
     /// <summary>Program files of the package, relative to the install folder (e.g. bin\app.exe).</summary>
     public static HashSet<string> PackagedProgramFiles(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
     {
