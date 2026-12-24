@@ -88,8 +88,32 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.Documents, "Foo")]
     [InlineData(KnownRoot.SystemDrive, "ProgramData")]
     [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
+    // Folders many programs share: Windows and Office start files from some of them, and winget.exe is looked up there.
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WindowsApps")]
+    [InlineData(KnownRoot.LocalAppData, "microsoft/OneDrive")]
+    [InlineData(KnownRoot.LocalAppData, "Microsoft")]
+    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Excel\XLSTART")]
+    [InlineData(KnownRoot.LocalAppData, @"Packages\Some.App_8wekyb3d8bbwe")]
+    [InlineData(KnownRoot.LocalAppData, @"Temp\Foo")]
+    [InlineData(KnownRoot.LocalAppData, "Programs")]
+    // Portable programs of winget have a folder each; the folder around them and the links next to it do not count.
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Links")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\PackagesX\Foo")]
+    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\WinGet\Packages\Foo")]
     public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
         Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
+
+    [Theory]
+    [InlineData(KnownRoot.LocalAppData, @"Programs\Microsoft VS Code")]
+    [InlineData(KnownRoot.LocalAppData, "Discord")]
+    [InlineData(KnownRoot.LocalAppData, @"Perplexity\Comet\Application")]
+    [InlineData(KnownRoot.LocalAppData, "MicrosoftTools")]
+    [InlineData(KnownRoot.RoamingAppData, "Spotify")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages\Gitleaks.Gitleaks_Microsoft.Winget.Source_8wekyb3d8bbwe")]
+    [InlineData(KnownRoot.ProgramFiles, @"Microsoft\Edge")]
+    public void InstallFoldersOfRealProgramsAreAllowed(KnownRoot root, string relative) =>
+        Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
     [Fact]
     public void OwnFolderOnSystemDriveIsAllowed() =>

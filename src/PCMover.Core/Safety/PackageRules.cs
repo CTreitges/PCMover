@@ -69,8 +69,30 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt im Startmenü oder umschließt es";
         }
+        if (IsSharedInstallFolder(root, relative))
+        {
+            return $"Installationsordner „{relative}“ liegt in einem AppData-Ordner, den sich viele Programme teilen";
+        }
         return ThroughFolderLink(root, relative, resolveRoot) is { } link ? $"Installationsordner „{relative}“ {link}" : null;
     }
+
+    /// <summary>
+    /// A folder of AppData many programs share is no install folder: Windows and Office start files from some of them
+    /// (WindowsApps, XLSTART). Two of them hold a folder for each program, which is fine: Programs (installs per user)
+    /// and the portable programs of winget. The export asks as well, so that it packs no folder the import refuses.
+    /// </summary>
+    public static bool IsSharedInstallFolder(KnownRoot root, string relativeFolder)
+    {
+        if (root is not (KnownRoot.LocalAppData or KnownRoot.RoamingAppData))
+        {
+            return false;
+        }
+        var folder = WinPath.Normalize(relativeFolder);
+        return IsSharedAppDataFolder(folder.Split('\\')[0])
+            && !(root == KnownRoot.LocalAppData && FoldersWithOneFolderPerProgram.Any(f => WinPath.RelativeIfBelow(f, folder) is { Length: > 0 }));
+    }
+
+    private static readonly string[] FoldersWithOneFolderPerProgram = ["Programs", @"Microsoft\WinGet\Packages"];
 
     private static string? ThroughFolderLink(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot)
     {

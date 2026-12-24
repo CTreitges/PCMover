@@ -51,7 +51,7 @@ Registry-Werte und PATH-Einträge des Ziel-PCs, die das Paket nicht nennt, bleib
 |---|---|---|
 | Grün | portierbar | Programm mit winget-ID |
 | Gelb | portierbar mit Hinweis | keine winget-ID (Datei-Klon), Ordner außerhalb von „Programme“, Windows-Dienst (Import braucht Admin), sehr groß |
-| Rot | nicht portierbar, wird nicht exportiert | Treiber und Kernel-Dienste, Windows-Komponenten, Microsoft-Store-Apps, weder Ordner noch winget-ID |
+| Rot | nicht portierbar, wird nicht exportiert | Treiber und Kernel-Dienste, Windows-Komponenten, Microsoft-Store-Apps, weder Ordner noch winget-ID, Ordner unter `AppData\…\Microsoft` ohne winget-ID |
 
 Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch rote Laufzeit- und Systempakete ein.
 
@@ -69,7 +69,9 @@ Registry nur unterhalb des Programms. Ein Installationsordner direkt auf `C:\` d
 Ordner-Verknüpfung (Junction) führen, sonst wird das Paket abgelehnt: Auf deutschem Windows ist `C:\Programme` nur
 ein zweiter Name für `C:\Program Files`. Dateien hinter einer Junction innerhalb dieses Ordners und Verknüpfungen
 hinter einer Junction in Startmenü oder Desktop werden ausgelassen und im Bericht als gesperrt genannt. Eigene
-Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Gesperrt ist ein oberster Ordner unter
+Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Unter AppData sind `Microsoft`, `Packages` und
+`Temp` keine Installationsordner, weil Windows und Office von dort selbst Dateien starten; erlaubt bleiben
+`Local\Programs\<Name>` und die portablen Programme von winget (`Local\Microsoft\WinGet\Packages\<Name>`). Gesperrt ist ein oberster Ordner unter
 AppData, der nach AppData zurückführt (deutsches Windows: `AppData\Local\Anwendungsdaten`). Schlüssel wie `…\Run`,
 `Winlogon` oder Image File Execution Options werden gesperrt und im Bericht genannt. Dasselbe gilt für Bereiche,
 über die andere Programme Dateien laden, egal wie das Paket heißt: `Khronos` (Vulkan, OpenCL, OpenXR), `ODBC`,

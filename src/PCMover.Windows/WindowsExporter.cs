@@ -49,9 +49,17 @@ public sealed class WindowsExporter
         if (install is not null)
         {
             var (root, relative, _) = WindowsRoots.Split(install);
-            manifest.InstallRoot = root;
-            manifest.InstallRelativePath = relative;
-            sources.Add(new SourceItem(root, install, relative, FileKind.Program));
+            if (PackageRules.IsSharedInstallFolder(root, relative))
+            {
+                // The import refuses this folder (OneDrive below AppData\Local\Microsoft); winget installs the program again.
+                install = null;
+            }
+            else
+            {
+                manifest.InstallRoot = root;
+                manifest.InstallRelativePath = relative;
+                sources.Add(new SourceItem(root, install, relative, FileKind.Program));
+            }
         }
 
         foreach (var root in new[] { KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData })

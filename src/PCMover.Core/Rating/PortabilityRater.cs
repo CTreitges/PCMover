@@ -32,6 +32,19 @@ public static class PortabilityRater
             red.Add("kein Installationsordner gefunden und keine winget-ID: nichts zum Übertragen");
         }
 
+        if (program.InstallLocationShared)
+        {
+            const string shared = "Installationsordner liegt in einem AppData-Ordner, den sich viele Programme teilen, und wird nicht kopiert";
+            if (hasWinget)
+            {
+                yellow.Add($"{shared}: winget installiert das Programm auf dem Ziel-PC neu");
+            }
+            else
+            {
+                red.Add($"{shared}: ohne winget-ID bitte auf dem Ziel-PC neu installieren");
+            }
+        }
+
         if (!hasWinget && program.InstallLocationExists)
         {
             yellow.Add("keine winget-ID: Programmordner wird kopiert; fehlende Laufzeitbibliotheken sind möglich");

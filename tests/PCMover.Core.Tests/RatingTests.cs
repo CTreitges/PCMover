@@ -56,6 +56,19 @@ public class RatingTests
     public void NothingToTransferIsRed() =>
         Assert.Equal(Portability.Red, PortabilityRater.Rate(Program(p => { p.WingetId = null; p.InstallLocationExists = false; })).Rating);
 
+    // The import refuses the folder, so only winget can bring the program (OneDrive below AppData\Local\Microsoft).
+    [Fact]
+    public void ProgramInASharedFolderNeedsWinget()
+    {
+        var (withWinget, note) = PortabilityRater.Rate(Program(p => p.InstallLocationShared = true));
+        var (without, reasons) = PortabilityRater.Rate(Program(p => { p.InstallLocationShared = true; p.WingetId = null; }));
+
+        Assert.Equal(Portability.Yellow, withWinget);
+        Assert.Contains(note, r => r.Contains("winget installiert", StringComparison.Ordinal));
+        Assert.Equal(Portability.Red, without);
+        Assert.Contains(reasons, r => r.Contains("viele Programme teilen", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void LargeProgramIsYellow() =>
         Assert.Equal(Portability.Yellow, PortabilityRater.Rate(Program(p => p.EstimatedBytes = 5L * 1024 * 1024 * 1024)).Rating);
