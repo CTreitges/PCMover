@@ -304,6 +304,49 @@ public sealed class PackageTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
     }
 
+    // Valid JSON, but values no export writes. Each one stopped "pcmover-cli check" with an exception nobody expects
+    // there, so the packages after it were not checked.
+    [Theory]
+    [InlineData(""" "files": null """)]
+    [InlineData(""" "files": [ null ] """)]
+    [InlineData(""" "files": [ { "targetPath": "a.dat", "packagePath": null } ] """)]
+    [InlineData(""" "files": [ { "targetPath": "x\ud800" } ] """)]
+    [InlineData(""" "programName": null """)]
+    [InlineData(""" "programName": "x\ud800" """)]
+    [InlineData(""" "installRelativePath": "x\ud800\\Foo" """)]
+    [InlineData(""" "registryFiles": null """)]
+    [InlineData(""" "registryFiles": [ null ] """)]
+    [InlineData(""" "registryRoots": [ null ] """)]
+    [InlineData(""" "metaFileHashes": { "a": null } """)]
+    [InlineData(""" "pathEntries": [ null ] """)]
+    [InlineData(""" "pathEntries": [ { "relativeToInstall": null } ] """)]
+    [InlineData(""" "services": [ null ] """)]
+    [InlineData(""" "services": [ { "executableRelativeToInstall": null } ] """)]
+    [InlineData(""" "scheduledTasks": [ null ] """)]
+    [InlineData(""" "scheduledTasks": [ { "xmlFile": null } ] """)]
+    [InlineData(""" "programName": "a", "programName": "b" """)]
+    [InlineData(""" "installRoot": "Nowhere" """)]
+    public void DamagedManifestIsRejectedWithAMessage(string fields)
+    {
+        var package = Dir("damaged");
+        File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": 3, "complete": true, {{fields}} }""");
+
+        Assert.Contains("beschädigt", Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message, StringComparison.Ordinal);
+        Assert.Single(PackageFinder.Find(package));
+    }
+
+    [Theory]
+    [InlineData("3.5")]
+    [InlineData("99999999999")]
+    [InlineData("\"3\"")]
+    [InlineData("null")]
+    public void FormatVersionThatIsNoWholeNumberIsRejected(string version)
+    {
+        var package = Dir("odd-version");
+        File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": {{version}}, "complete": true }""");
+        Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
+    }
+
     [Fact]
     public async Task CanceledExportLeavesIncompletePackage()
     {
