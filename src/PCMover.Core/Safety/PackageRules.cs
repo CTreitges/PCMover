@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Xml;
 using System.Xml.Linq;
 using PCMover.Core.Model;
@@ -97,7 +98,7 @@ public static class PackageRules
             // The name in the link and, if that is a link again, the end of the chain.
             var targets = new[] { Directory.ResolveLinkTarget(link, returnFinalTarget: false), Directory.ResolveLinkTarget(link, returnFinalTarget: true) };
             // AppData as this PC names it, and where it really lies if the user moved it or the profile to another drive.
-            var appDataFolders = SettingsRoots.Select(resolveRoot).SelectMany(folder => new[] { folder, PathGuard.RealFolder(folder) }).ToList();
+            var appDataFolders = SettingsRoots.Select(resolveRoot).SelectMany(folder => new[] { folder, RealAppDataFolders.GetOrAdd(folder, PathGuard.RealFolder) }).ToList();
             return targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -106,6 +107,9 @@ public static class PackageRules
             return link;
         }
     }
+
+    /// <summary>Where the AppData folders of this PC really lie; looked up once, not again for every settings file.</summary>
+    private static readonly ConcurrentDictionary<string, string> RealAppDataFolders = new();
 
     /// <summary>Whether the path starts with a second name of AppData, so that an import would refuse it.</summary>
     public static bool IsBehindSecondNameOfAppData(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot) =>

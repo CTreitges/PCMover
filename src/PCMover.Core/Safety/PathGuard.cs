@@ -137,7 +137,7 @@ public static partial class PathGuard
     }
 
     /// <summary>The folder with every link on the way to it resolved; parts that do not exist stay as they are.</summary>
-    internal static string RealFolder(string folder)
+    public static string RealFolder(string folder)
     {
         var full = Path.GetFullPath(folder);
         var real = Path.GetPathRoot(full)!;

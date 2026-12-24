@@ -38,10 +38,10 @@ public static class WindowsRoots
     /// </summary>
     public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath)
     {
-        var named = BelowInstallRoot(absolutePath);
+        var named = BelowInstallRoot(absolutePath, Resolve);
         if (named is null || PackageRules.IsBehindSecondNameOfAppData(named.Value.Root, named.Value.Relative, Resolve))
         {
-            named = BelowInstallRoot(BehindFolderLink(absolutePath)) ?? named;
+            named = BehindFolderLinks(absolutePath) ?? named;
         }
         if (named is { } found)
         {
@@ -56,15 +56,11 @@ public static class WindowsRoots
         throw new InvalidOperationException($"Pfad liegt nicht auf dem Systemlaufwerk: {absolutePath}");
     }
 
-    private static (KnownRoot Root, string Relative)? BelowInstallRoot(string? absolutePath)
+    private static (KnownRoot Root, string Relative)? BelowInstallRoot(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
-        if (absolutePath is null)
-        {
-            return null;
-        }
         foreach (var root in InstallRoots)
         {
-            var folder = Resolve(root);
+            var folder = resolveRoot(root);
             if (string.IsNullOrEmpty(folder))
             {
                 continue;
@@ -78,17 +74,15 @@ public static class WindowsRoots
         return null;
     }
 
-    /// <summary>Where a path on the system drive really leads if a folder on the way is a junction; otherwise null.</summary>
-    private static string? BehindFolderLink(string absolutePath)
+    /// <summary>
+    /// The install root a path really leads to if folders on the way are junctions, however many; otherwise null. The
+    /// roots are followed as well: the profile may lie on another drive.
+    /// </summary>
+    private static (KnownRoot Root, string Relative)? BehindFolderLinks(string absolutePath)
     {
-        var drive = Resolve(KnownRoot.SystemDrive);
         try
         {
-            return PathGuard.RelativeIfBelow(drive, absolutePath) is { } relative
-                && PathGuard.FindFolderLink(drive, relative) is { } link
-                && Directory.ResolveLinkTarget(link, returnFinalTarget: true) is { } target
-                    ? Path.Combine(target.FullName, Path.GetRelativePath(link, absolutePath))
-                    : null;
+            return BelowInstallRoot(PathGuard.RealFolder(absolutePath), root => Resolve(root) is { Length: > 0 } folder ? PathGuard.RealFolder(folder) : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
