@@ -31,7 +31,8 @@ public static class PackageRules
     /// <summary>
     /// Roots below which nothing is written through a junction. On the system drive it leads around the protected
     /// folders (German Windows: C:\Programme is C:\Program Files, C:\Dokumente und Einstellungen is C:\Users). The
-    /// other roots stay open: users move AppData and program folders to another drive and leave a junction behind.
+    /// other roots stay open: users move AppData and program folders to another drive and leave a junction behind. Only
+    /// a second name of AppData itself is refused there (<see cref="SecondNameOfAppData"/>).
     /// </summary>
     private static readonly HashSet<KnownRoot> RootsWithoutFolderLinks = [KnownRoot.SystemDrive, .. LinkRoots];
 
@@ -71,23 +72,64 @@ public static class PackageRules
         return ThroughFolderLink(root, relative, resolveRoot) is { } link ? $"Installationsordner „{relative}“ {link}" : null;
     }
 
-    private static string? ThroughFolderLink(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot) =>
-        RootsWithoutFolderLinks.Contains(root) && PathGuard.FindFolderLink(resolveRoot(root), relativeFolder) is { } link
-            ? $"führt über die Ordner-Verknüpfung „{link}“ (Junction) an einen anderen Ort"
+    private static string? ThroughFolderLink(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot)
+    {
+        var link = RootsWithoutFolderLinks.Contains(root) ? PathGuard.FindFolderLink(resolveRoot(root), relativeFolder)
+            : SettingsRoots.Contains(root) ? SecondNameOfAppData(resolveRoot(root), relativeFolder, resolveRoot)
             : null;
+        return link is null ? null : $"führt über die Ordner-Verknüpfung „{link}“ (Junction) an einen anderen Ort";
+    }
+
+    /// <summary>
+    /// The top folder of the path if it is a link that leads back into AppData (German Windows:
+    /// AppData\Local\Anwendungsdaten is AppData\Local), or null. Behind it the rules on the folder names see the wrong
+    /// names. A link to any other place is a folder the user moved, which stays open. Only the top folder counts: that
+    /// is where Windows has such names, and packages have many settings files.
+    /// </summary>
+    private static string? SecondNameOfAppData(string appData, string relativeFolder, Func<KnownRoot, string> resolveRoot)
+    {
+        if (PathGuard.FindFolderLink(appData, relativeFolder.Split('\\', '/')[0]) is not { } link)
+        {
+            return null;
+        }
+        try
+        {
+            // The name in the link and, if that is a link again, the end of the chain.
+            var targets = new[] { Directory.ResolveLinkTarget(link, returnFinalTarget: false), Directory.ResolveLinkTarget(link, returnFinalTarget: true) };
+            return targets.OfType<FileSystemInfo>().Any(t => SettingsRoots.Any(r => InOneAnother(resolveRoot(r), t.FullName))) ? link : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Where it leads cannot be told, so nothing is written through it.
+            return link;
+        }
+    }
+
+    private static bool InOneAnother(string folder, string other) =>
+        PathGuard.RelativeIfBelow(folder, other) is not null || PathGuard.RelativeIfBelow(other, folder) is not null;
 
     /// <summary>
     /// Why the import leaves a file out and names it in its report, like a locked registry key (threat T3); null if
-    /// the place is fine. The rules keep files where the export finds their kind, so that nothing but a link reaches
-    /// the Start Menu and its autostart folder (the counterpart to the lock on Run keys) and "settings only", which
-    /// writes settings files, writes into the AppData folders only. They hold above the folder names inside the
+    /// the place is fine. The rules keep files where the export finds their kind: nothing but a link reaches the Start
+    /// Menu and its autostart folder (the counterpart to the lock on Run keys), "settings only", which writes settings
+    /// files, writes into the AppData folders only, and no document or link overwrites a program. They hold above the folder names inside the
     /// Start Menu, so a localized second name of Programs or Startup changes nothing.
     /// </summary>
     public static string? BlockedPlace(PackageManifest manifest, PackageFile file, Func<KnownRoot, string> resolveRoot)
     {
-        if (file.Kind == FileKind.Settings && !SettingsRoots.Contains(file.Root))
+        var wrongRoot = file.Kind switch
         {
-            return "Einstellungsdatei außerhalb der AppData-Ordner";
+            // Inside the install folder, see CheckFilePlace.
+            FileKind.Program => null,
+            FileKind.Settings => SettingsRoots.Contains(file.Root) ? null : "Einstellungsdatei außerhalb der AppData-Ordner",
+            FileKind.Document => file.Root == KnownRoot.Documents ? null : "Dokument außerhalb des Dokumente-Ordners",
+            FileKind.Shortcut => LinkRoots.Contains(file.Root) ? null : "Verknüpfung außerhalb von Startmenü und Desktop",
+            // The manifest can hold any number here.
+            _ => "unbekannte Dateiart",
+        };
+        if (wrongRoot is not null)
+        {
+            return wrongRoot;
         }
         if (file.Kind == FileKind.Settings && !InProgramSettingsFolder(manifest, file.TargetPath))
         {
