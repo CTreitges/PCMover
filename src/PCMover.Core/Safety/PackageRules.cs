@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Xml;
 using System.Xml.Linq;
 using PCMover.Core.Model;
 
@@ -231,20 +230,11 @@ public static class PackageRules
     /// Returns the task XML exactly as it will be registered, or null if it runs anything but program files of the
     /// package. Commands are read from the parsed XML (entities and "/" decoded, as Windows reads them) and then
     /// written back as absolute paths into the imported install folder, so the checked text is the registered text
-    /// (review round 2). COM handler actions are never allowed; the user ID of the source PC is removed.
+    /// (review round 2). COM handler actions are never allowed; <see cref="TaskRights"/> cleans account and rights.
     /// </summary>
-    public static string? PrepareTaskXml(string taskXml, string? sourceInstallLocation, string targetInstallDirectory, HashSet<string> packaged)
+    public static string? PrepareTaskXml(string taskXml, string? sourceInstallLocation, string targetInstallDirectory, HashSet<string> packaged, ICollection<string>? rights = null)
     {
-        if (sourceInstallLocation is null)
-        {
-            return null;
-        }
-        XDocument doc;
-        try
-        {
-            doc = XDocument.Parse(taskXml, LoadOptions.PreserveWhitespace);
-        }
-        catch (XmlException)
+        if (sourceInstallLocation is null || TaskRights.Parse(taskXml) is not { } doc)
         {
             return null;
         }
@@ -273,8 +263,8 @@ public static class PackageRules
             // Spelling of the packaged file, so the registered command names exactly the imported file.
             commandElement.Value = $"\"{WinPath.Normalize(targetInstallDirectory)}\\{packagedFile}\"";
         }
-        doc.Descendants().Where(e => e.Name.LocalName == "UserId").Remove();
-        return doc.Declaration is null ? doc.ToString(SaveOptions.DisableFormatting) : doc.Declaration + doc.ToString(SaveOptions.DisableFormatting);
+        TaskRights.Clean(doc, rights);
+        return TaskRights.Text(doc);
     }
 
     /// <summary>Task folder and name: no \Microsoft\ folders (Windows' own tasks), no path tricks in the name.</summary>

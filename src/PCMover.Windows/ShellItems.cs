@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using PCMover.Core.Model;
 using PCMover.Core.Safety;
 
@@ -10,7 +9,7 @@ public sealed record ShortcutFile(KnownRoot Root, string Path, string RelativePa
 public sealed record ScheduledTaskInfo(string Name, string Folder, string Xml, IReadOnlyList<string> Executables);
 
 /// <summary>Shortcuts (.lnk) and scheduled tasks, read via the Windows COM objects WScript.Shell and Schedule.Service.</summary>
-public static partial class ShellItems
+public static class ShellItems
 {
     private static readonly KnownRoot[] ShortcutRoots = [KnownRoot.StartMenu, KnownRoot.CommonStartMenu, KnownRoot.Desktop, KnownRoot.CommonDesktop];
 
@@ -118,15 +117,6 @@ public static partial class ShellItems
             Walk(child, result);
         }
     }
-
-    /// <summary>
-    /// Makes a task XML from another PC registrable here: drops the user ID of the source PC (the task then runs as
-    /// the importing user).
-    /// </summary>
-    public static string PrepareTaskXmlForImport(string xml) => UserIdElement().Replace(xml, "");
-
-    [GeneratedRegex(@"<UserId>[^<]*</UserId>\s*", RegexOptions.IgnoreCase)]
-    private static partial Regex UserIdElement();
 
     private static object? CreateCom(string progId)
     {

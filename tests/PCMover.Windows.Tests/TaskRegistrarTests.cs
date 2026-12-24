@@ -96,6 +96,9 @@ public sealed class TaskRegistrarTests : IDisposable
     [InlineData("<Principal id=\"Author\"><LogonType>S4U</LogonType></Principal>")]
     [InlineData("<Principal id=\"Author\"><LogonType>Password</LogonType></Principal>")]
     [InlineData("<Principal id=\"Author\"><GroupId>S-1-5-32-545</GroupId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-18</UserId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-19</UserId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-20</UserId><RunLevel>HighestAvailable</RunLevel></Principal>")]
     public async Task ResultIsTheSameAsWithSchtasks(string principal)
     {
         var xml = Xml(Command, principal.Length == 0 ? "" : $"<Principals>{principal}</Principals>");

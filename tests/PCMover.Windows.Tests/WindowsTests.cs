@@ -89,15 +89,6 @@ public class ImporterRuleTests
         Assert.All(links, link => Assert.NotNull(PCMover.Core.Safety.PackageRules.CheckInstallFolder(
             new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = link + @"\PCMoverTest" }, WindowsRoots.Resolve)));
     }
-
-    [Fact]
-    public void TaskXmlLosesForeignUserId()
-    {
-        const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";
-        var prepared = ShellItems.PrepareTaskXmlForImport(xml);
-        Assert.DoesNotContain("UserId", prepared);
-        Assert.Contains("<LogonType>InteractiveToken</LogonType>", prepared);
-    }
 }
 
 public sealed class GuessByNameTests : IDisposable

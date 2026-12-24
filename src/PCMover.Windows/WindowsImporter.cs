@@ -157,7 +157,7 @@ public static class WindowsImporter
                 {
                     var external = report.ExternalCommands.ToHashSet();
                     await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, RunServiceControl, token).ConfigureAwait(false);
-                    await RegisterTasksAsync(report.TaskXml, report.ProgramFiles, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
+                    await RegisterTasksAsync(report.TaskXml, report.ProgramFiles, manifest, installDirectory, external, choice, options, log, notes, TaskRegistrar.RegisterAsync, token).ConfigureAwait(false);
                 }
             }
         }
@@ -342,7 +342,9 @@ public static class WindowsImporter
         }
     }
 
-    private static async Task RegisterTasksAsync(IReadOnlyDictionary<string, string> verifiedXml, HashSet<string> verifiedProgramFiles, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    /// <param name="register">Path, XML, replace: registers a task; tests look at the calls instead of creating tasks.</param>
+    internal static async Task RegisterTasksAsync(IReadOnlyDictionary<string, string> verifiedXml, HashSet<string> verifiedProgramFiles, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes,
+        Func<string, string, bool, CancellationToken, Task<string?>> register, CancellationToken token)
     {
         foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0))
         {
@@ -359,12 +361,20 @@ public static class WindowsImporter
             {
                 continue;
             }
-            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles)
-                ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
-            var problem = await TaskRegistrar.RegisterAsync(task.TaskPath.TrimEnd('\\') + "\\" + task.Name, xml, replace: choice == ConflictChoice.Replace, token).ConfigureAwait(false);
+            var rights = new List<string>();
+            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles, rights)
+                ?? TaskRights.Prepare(checkedXml, rights);
+            var problem = xml is null
+                ? "Die Beschreibung der Aufgabe ist nicht lesbar"
+                : await register(task.TaskPath.TrimEnd('\\') + "\\" + task.Name, xml, choice == ConflictChoice.Replace, token).ConfigureAwait(false);
             if (problem is null)
             {
-                log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
+                var runs = rights.Count > 0 ? "läuft " + string.Join(", ", rights) : null;
+                log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}", runs);
+                if (runs is not null)
+                {
+                    notes.Add($"Aufgabe {task.Name} {runs}");
+                }
             }
             else
             {
