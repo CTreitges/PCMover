@@ -217,7 +217,7 @@ public static class WindowsImporter
 
     /// <summary>Admin is needed for machine folders, machine registry, services, tasks and the system PATH.</summary>
     internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps) =>
-        AdminNeeds.Parts(manifest, choice, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
+        AdminNeeds.Parts(manifest, choice, WindowsRoots.Resolve, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
 
     internal static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
     {

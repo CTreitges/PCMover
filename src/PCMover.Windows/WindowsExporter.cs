@@ -55,7 +55,7 @@ public sealed class WindowsExporter
 
         foreach (var root in new[] { KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData })
         {
-            foreach (var folder in MatchingFolders(WindowsRoots.Resolve(root), keywords, vendorDepth: true))
+            foreach (var folder in MatchingFolders(WindowsRoots.Resolve(root), keywords, appData: true))
             {
                 // The install folder itself may lie in LocalAppData (per-user installs); it is already a source.
                 if (install is not null && PathGuard.RelativeIfBelow(folder, install) is not null)
@@ -69,7 +69,7 @@ public sealed class WindowsExporter
                 sources.Add(new SourceItem(root, folder, Path.GetRelativePath(WindowsRoots.Resolve(root), folder), FileKind.Settings));
             }
         }
-        foreach (var folder in MatchingFolders(WindowsRoots.Resolve(KnownRoot.Documents), keywords, vendorDepth: false))
+        foreach (var folder in MatchingFolders(WindowsRoots.Resolve(KnownRoot.Documents), keywords, appData: false))
         {
             sources.Add(new SourceItem(KnownRoot.Documents, folder, Path.GetFileName(folder), FileKind.Document));
         }
@@ -96,7 +96,7 @@ public sealed class WindowsExporter
         return new ExportPlan { Manifest = manifest, Sources = sources, Registry = registry, TaskXml = taskXml };
     }
 
-    private static IEnumerable<string> MatchingFolders(string root, ProgramKeywords keywords, bool vendorDepth)
+    internal static IEnumerable<string> MatchingFolders(string root, ProgramKeywords keywords, bool appData)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -110,7 +110,7 @@ public sealed class WindowsExporter
             {
                 yield return child;
             }
-            else if (vendorDepth && !NoVendorScan.Contains(name, StringComparer.OrdinalIgnoreCase))
+            else if (appData && !NoVendorScan.Contains(name, StringComparer.OrdinalIgnoreCase))
             {
                 foreach (var grandchild in Directory.EnumerateDirectories(child, "*", options))
                 {

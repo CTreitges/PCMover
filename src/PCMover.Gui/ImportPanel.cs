@@ -279,7 +279,7 @@ internal sealed class ImportPanel : UserControl
     private bool ConfirmWithoutAdmin(List<PackageRow> selected)
     {
         var needs = selected
-            .Select(r => (r.Manifest!.ProgramName, Parts: AdminNeeds.Parts(r.Manifest, ConflictChoice.Install, r.Manifest.RegistryRoots)))
+            .Select(r => (r.Manifest!.ProgramName, Parts: AdminNeeds.Parts(r.Manifest, ConflictChoice.Install, WindowsRoots.Resolve, r.Manifest.RegistryRoots)))
             .Where(x => x.Parts.Count > 0)
             .ToList();
         if (needs.Count == 0)

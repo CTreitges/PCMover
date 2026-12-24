@@ -232,6 +232,31 @@ public sealed class AutostartTests : IDisposable
         Assert.True(full.Wrote(link.Root, link.TargetPath));
     }
 
+    // Two entries for one target: the log keeps one line per target, so it said "blocked" for a file that was written.
+    [Theory]
+    [InlineData(KnownRoot.StartMenu, @"Programs\Test App.lnk", KnownRoot.StartMenu, @"Programs\Test App.lnk")]
+    [InlineData(KnownRoot.StartMenu, @"Programs\Test App.lnk", KnownRoot.StartMenu, "programs/TEST APP.LNK")]
+    [InlineData(KnownRoot.RoamingAppData, @"TestApp\a.dat", KnownRoot.LocalAppData, @"TestApp\a.dat")]
+    public async Task TwoEntriesForTheSameTargetAreRejected(KnownRoot root, string targetPath, KnownRoot secondRoot, string secondPath)
+    {
+        var (package, manifest, first) = await ExportWithExtraFile();
+        (first.Root, first.TargetPath, first.Kind) = (root, targetPath, FileKind.Settings);
+        manifest.Files.Add(new PackageFile { PackagePath = first.PackagePath, Size = first.Size, Sha256 = first.Sha256, Root = secondRoot, TargetPath = secondPath, Kind = FileKind.Shortcut });
+
+        // Both AppData roots in one folder: what counts is the file on this PC, not how the package names it.
+        var report = await PackageVerifier.VerifyAsync(package, manifest, r => EmptyPc.Resolve(r is KnownRoot.LocalAppData ? KnownRoot.RoamingAppData : r), null, CancellationToken.None);
+
+        Assert.Contains(report.Errors, e => e.Contains("mehrfach", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task SameNameBelowTwoRootsIsNoDuplicate()
+    {
+        var (package, manifest, first) = await ExportWithExtraFile();
+        manifest.Files.Add(new PackageFile { PackagePath = first.PackagePath, Size = first.Size, Sha256 = first.Sha256, Root = KnownRoot.LocalAppData, TargetPath = first.TargetPath, Kind = FileKind.Settings });
+        Assert.True((await CheckAndImport(package, manifest, ConflictChoice.Install)).Report.Ok);
+    }
+
     [Theory]
     [InlineData(KnownRoot.StartMenu, @"Programs\Test App\App.lnk", FileKind.Shortcut)]
     [InlineData(KnownRoot.CommonStartMenu, @"Programs\Test App\App.LNK", FileKind.Shortcut)]

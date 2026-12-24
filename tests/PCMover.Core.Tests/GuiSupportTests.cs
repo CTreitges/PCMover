@@ -142,19 +142,30 @@ public class AdminNeedsTests
 
     [Fact]
     public void UserOnlyPackageNeedsNoAdmin() =>
-        Assert.Empty(AdminNeeds.Parts(UserOnly(), ConflictChoice.Install, [@"HKCU\Software\Foo", @"HKEY_CURRENT_USER\Software\Foo"]));
+        Assert.Empty(AdminNeeds.Parts(UserOnly(), ConflictChoice.Install, EmptyPc.Resolve, [@"HKCU\Software\Foo", @"HKEY_CURRENT_USER\Software\Foo"]));
 
     [Fact]
     public void NamesEveryMachinePart()
     {
         var m = UserOnly();
-        m.Files.Add(new PackageFile { Root = KnownRoot.CommonStartMenu, TargetPath = @"Programs\Foo.lnk" });
+        m.Files.Add(new PackageFile { Root = KnownRoot.CommonStartMenu, TargetPath = @"Programs\Foo.lnk", Kind = FileKind.Shortcut });
         m.Services.Add(new ServiceEntry { Name = "FooSvc" });
         m.ScheduledTasks.Add(new TaskEntry { Name = "FooTask" });
         m.PathEntries.Add(new PathEntry { Scope = "Machine" });
         Assert.Equal(
             ["Programme-Ordner und gemeinsame Verknüpfungen", "Registry für alle Benutzer (HKLM)", "Dienste", "geplante Aufgaben", "System-PATH"],
-            AdminNeeds.Parts(m, ConflictChoice.Replace, [@"HKEY_LOCAL_MACHINE\Software\Foo"]));
+            AdminNeeds.Parts(m, ConflictChoice.Replace, EmptyPc.Resolve, [@"HKEY_LOCAL_MACHINE\Software\Foo"]));
+    }
+
+    [Theory]
+    [InlineData(KnownRoot.CommonStartMenu, @"Programs\Startup\start.cmd", FileKind.Shortcut)]
+    [InlineData(KnownRoot.CommonDesktop, "readme.txt", FileKind.Document)]
+    [InlineData(KnownRoot.ProgramFiles, @"Foo\config.ini", FileKind.Settings)]
+    public void FileTheImportLeavesOutNeedsNoAdmin(KnownRoot root, string targetPath, FileKind kind)
+    {
+        var m = UserOnly();
+        m.Files.Add(new PackageFile { Root = root, TargetPath = targetPath, Kind = kind });
+        Assert.Empty(AdminNeeds.Parts(m, ConflictChoice.Install, EmptyPc.Resolve, []));
     }
 
     [Fact]
@@ -162,7 +173,7 @@ public class AdminNeedsTests
     {
         var m = UserOnly();
         m.PathEntries.Add(new PathEntry { Scope = "User" });
-        Assert.Empty(AdminNeeds.Parts(m, ConflictChoice.Install, []));
+        Assert.Empty(AdminNeeds.Parts(m, ConflictChoice.Install, EmptyPc.Resolve, []));
     }
 
     [Theory]
@@ -172,7 +183,7 @@ public class AdminNeedsTests
     {
         var m = UserOnly();
         m.Services.Add(new ServiceEntry { Name = "FooSvc" });
-        Assert.Empty(AdminNeeds.Parts(m, choice, [@"HKLM\Software\Foo"]));
+        Assert.Empty(AdminNeeds.Parts(m, choice, EmptyPc.Resolve, [@"HKLM\Software\Foo"]));
     }
 }
 

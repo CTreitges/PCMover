@@ -55,7 +55,7 @@ public class ImporterRuleTests
         var machineKeys = new[] { new RegistryDump { Keys = [new RegistryKeyDump { Path = @"HKLM\Software\Foo" }] } };
         Assert.False(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, userKeys));
         Assert.True(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, machineKeys));
-        userOnly.Files.Add(new PackageFile { Root = KnownRoot.CommonStartMenu, TargetPath = @"Programs\Foo.lnk" });
+        userOnly.Files.Add(new PackageFile { Root = KnownRoot.CommonStartMenu, TargetPath = @"Programs\Foo.lnk", Kind = FileKind.Shortcut });
         Assert.True(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.Install, userKeys));
         Assert.False(WindowsImporter.NeedsAdmin(userOnly, PCMover.Core.Packaging.ConflictChoice.SettingsOnly, machineKeys));
     }

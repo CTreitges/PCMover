@@ -13,7 +13,7 @@ public static class AdminNeeds
         [KnownRoot.ProgramFiles, KnownRoot.ProgramFilesX86, KnownRoot.SystemDrive, KnownRoot.CommonStartMenu, KnownRoot.CommonDesktop];
 
     /// <param name="registryKeys">Keys the import would write (from the checked registry files, or the manifest roots before the check).</param>
-    public static IReadOnlyList<string> Parts(PackageManifest manifest, ConflictChoice choice, IEnumerable<string> registryKeys)
+    public static IReadOnlyList<string> Parts(PackageManifest manifest, ConflictChoice choice, Func<KnownRoot, string> resolveRoot, IEnumerable<string> registryKeys)
     {
         var parts = new List<string>();
         if (choice is ConflictChoice.SettingsOnly or ConflictChoice.Skip)
