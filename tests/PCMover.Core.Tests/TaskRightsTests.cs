@@ -177,4 +177,18 @@ public sealed class TaskRightsTests
 
     [Fact]
     public void TextThatIsNoXmlIsRefused() => Assert.Null(TaskRights.Prepare("kein xml"));
+
+    [Theory]
+    [InlineData("<UserId>S-1-5-18</UserId>", true)]
+    [InlineData("<UserId>LocalService</UserId>", true)]
+    [InlineData("<UserId>S-1-5-21-1-2-3-500</UserId><RunLevel>HighestAvailable</RunLevel>", false)]
+    [InlineData("<GroupId>S-1-5-32-544</GroupId><RunLevel>HighestAvailable</RunLevel>", false)]
+    [InlineData("", false)]
+    public void CommandsOfASystemTaskAreNamed(string principal, bool system)
+    {
+        // The user in a trigger is not the account the task runs as; the clean-up removes it.
+        var xml = Prepare(Xml(principal, "<Triggers><LogonTrigger><UserId>S-1-5-18</UserId></LogonTrigger></Triggers>")).Xml;
+
+        Assert.Equal(system ? [Install + @"\app.exe"] : [], TaskRights.SystemCommands(xml));
+    }
 }

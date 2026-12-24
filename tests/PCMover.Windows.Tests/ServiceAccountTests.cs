@@ -94,7 +94,10 @@ public class ServiceAccountTests
         Assert.Collection(notes,
             n => Assert.Contains($@"{own} nicht angelegt: Er lief unter dem Konto „.\backup“", n),
             n => Assert.Contains($"{user} nicht angelegt", n),
+            // C:\Foo is a folder every user can change (ProgramPlacesTests).
+            n => Assert.EndsWith(": " + local, n),
             n => Assert.Contains($"{old}: Das Paket nennt kein Konto", n),
+            n => Assert.EndsWith(": " + old, n),
             n => Assert.Contains($"{failing} nicht angelegt (sc 5)", n));
         Assert.Contains(log.Lines, l => l.Contains(own) && l.Contains("Konto nicht übertragbar"));
         Assert.Contains(log.Lines, l => l.Contains(local) && l.Contains("LocalService"));
@@ -128,19 +131,13 @@ public class ServiceAccountTests
     [Fact]
     public void TheExportTakesTheAccountAlong()
     {
-        var install = Directory.CreateTempSubdirectory("pcmover-account-");
-        try
-        {
-            var service = new ServiceInfo("FooSvc", "Foo", Path.Combine(install.FullName, "svc.exe"), null, 16, 2, ServiceAccounts.NetworkService);
-            var program = new ProgramInfo { Name = "PCMover Account Test", InstallLocation = install.FullName, InstallLocationExists = true };
+        // Only named, not created: the plan does not look into the folder. A temp folder would be no install folder.
+        var install = Path.Combine(WindowsRoots.Resolve(KnownRoot.ProgramFiles), "PCMoverAccountTest");
+        var service = new ServiceInfo("FooSvc", "Foo", Path.Combine(install, "svc.exe"), null, 16, 2, ServiceAccounts.NetworkService);
+        var program = new ProgramInfo { Name = "PCMover Account Test", InstallLocation = install, InstallLocationExists = true };
 
-            var plan = new WindowsExporter([service], []).BuildPlan(program);
+        var plan = new WindowsExporter([service], []).BuildPlan(program);
 
-            Assert.Equal(ServiceAccounts.NetworkService, Assert.Single(plan.Manifest.Services).Account);
-        }
-        finally
-        {
-            install.Delete(recursive: true);
-        }
+        Assert.Equal(ServiceAccounts.NetworkService, Assert.Single(plan.Manifest.Services).Account);
     }
 }

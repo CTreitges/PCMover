@@ -42,6 +42,17 @@ public static partial class TaskRights
         return Text(doc);
     }
 
+    /// <summary>Commands of a cleaned task (<see cref="Prepare"/>) that runs as a built-in account; none if it runs as a user or a group.</summary>
+    public static IReadOnlyList<string> SystemCommands(string cleanedXml)
+    {
+        // The clean-up leaves a UserId only in a principal and only for a built-in account.
+        if (Parse(cleanedXml) is not { } doc || !doc.Descendants().Any(e => e.Name.LocalName == "UserId"))
+        {
+            return [];
+        }
+        return [.. doc.Descendants().Where(e => e.Name.LocalName == "Command").Select(e => e.Value.Trim().Trim('"'))];
+    }
+
     /// <summary>
     /// Removes the security descriptor (it would let other accounts change the task) and every account except the
     /// built-in ones and the groups that every PC has: without its account a task of LocalService would run as the

@@ -291,6 +291,10 @@ public static class WindowsImporter
     private static Task<ProcessResult> RunServiceControl(string[] arguments, CancellationToken token) =>
         ProcessRunner.RunAsync(SystemTools.ServiceControl, arguments, token, TimeSpan.FromMinutes(1));
 
+    /// <summary>Ends of a line in the report; the name from the package stands behind them, so it cannot hide them.</summary>
+    private const string FromUserProfile = "weil das Programm im Benutzerprofil liegt: Ohne Administratorrechte ließe es sich austauschen und liefe dann unter einem Systemkonto";
+    private const string FromOpenFolder = "unter einem Systemkonto aus einem Ordner außerhalb von „Programme“, in dem meist jeder Benutzer Dateien ändern kann";
+
     /// <param name="serviceControl">Runs sc.exe; tests look at the calls instead of creating services.</param>
     internal static async Task CreateServicesAsync(PackageManifest manifest, string installDirectory, HashSet<string> external, ImportOptions options, OperationLog log, List<string> notes,
         Func<string[], CancellationToken, Task<ProcessResult>> serviceControl, CancellationToken token)
@@ -318,6 +322,13 @@ public static class WindowsImporter
                 continue;
             }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
+            var place = ProgramPlaces.Of(exe);
+            if (place == ProgramPlaces.Place.UserProfile)
+            {
+                log.Write(LogEvent.Blocked, $"Dienst {service.Name}", "Programm liegt im Benutzerprofil");
+                notes.Add($"Dienst nicht angelegt, {FromUserProfile}: {service.Name}");
+                continue;
+            }
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
             var create = await serviceControl(CreateArguments(service, binPath, account), token).ConfigureAwait(false);
             if (create.ExitCode != 0)
@@ -330,6 +341,10 @@ public static class WindowsImporter
             if (accountNote is not null)
             {
                 notes.Add(accountNote);
+            }
+            if (place == ProgramPlaces.Place.Open)
+            {
+                notes.Add($"Dienst läuft {FromOpenFolder}: {service.Name}");
             }
             if (service.StartMode == "auto")
             {
@@ -364,6 +379,14 @@ public static class WindowsImporter
             var rights = new List<string>();
             var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles, rights)
                 ?? TaskRights.Prepare(checkedXml, rights);
+            // Empty for a task that runs as a user: it gets no rights the owner of the folder does not have.
+            var places = xml is null ? [] : TaskRights.SystemCommands(xml).Select(ProgramPlaces.Of).ToList();
+            if (places.Contains(ProgramPlaces.Place.UserProfile))
+            {
+                log.Write(LogEvent.Blocked, PackageVerifier.Report.TaskLabel(task), "Programm liegt im Benutzerprofil");
+                notes.Add($"Aufgabe nicht angelegt, {FromUserProfile}: {task.Name}");
+                continue;
+            }
             var problem = xml is null
                 ? "Die Beschreibung der Aufgabe ist nicht lesbar"
                 : await register(task.TaskPath.TrimEnd('\\') + "\\" + task.Name, xml, choice == ConflictChoice.Replace, token).ConfigureAwait(false);
@@ -375,6 +398,10 @@ public static class WindowsImporter
                 {
                     // The name comes from the package as well, so it stands behind the rights.
                     notes.Add($"Aufgabe {runs}: {task.Name}");
+                }
+                if (places.Contains(ProgramPlaces.Place.Open))
+                {
+                    notes.Add($"Aufgabe läuft {FromOpenFolder}: {task.Name}");
                 }
             }
             else
