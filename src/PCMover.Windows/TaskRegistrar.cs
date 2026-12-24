@@ -16,6 +16,9 @@ internal static class TaskRegistrar
 
     private const int AlreadyExists = unchecked((int)0x800700B7);
 
+    // Schedule.Service by its ID: the name could be given to another class in the user's part of the registry.
+    private static readonly Guid ScheduleService = new("0f87369f-a4e5-4cfc-bd3e-73e6154572dd");
+
     /// <param name="path">Folder and name, e.g. \Vendor\Updater; missing folders are created.</param>
     /// <returns>Null if the task is registered, otherwise the reason why not.</returns>
     public static async Task<string?> RegisterAsync(string path, string xml, bool replace, CancellationToken token)
@@ -27,18 +30,18 @@ internal static class TaskRegistrar
         }
         catch (TimeoutException)
         {
-            return "die Aufgabenplanung antwortet nicht";
+            // The call cannot be taken back; it may still succeed.
+            return "die Aufgabenplanung antwortet nicht. Bitte dort nachsehen, ob es die Aufgabe gibt";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return ex.HResult == AlreadyExists ? "eine Aufgabe mit diesem Namen gibt es schon" : ex.Message.Trim();
+            return ex.HResult == AlreadyExists ? "eine Aufgabe mit diesem Namen gibt es schon" : $"{ex.Message.Trim()} (0x{ex.HResult:X8})";
         }
     }
 
     private static void Register(string path, string xml, bool replace)
     {
-        var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("die Aufgabenplanung ist nicht verfügbar");
-        dynamic service = Activator.CreateInstance(type)!;
+        dynamic service = Activator.CreateInstance(Type.GetTypeFromCLSID(ScheduleService, throwOnError: true)!)!;
         try
         {
             service.Connect();

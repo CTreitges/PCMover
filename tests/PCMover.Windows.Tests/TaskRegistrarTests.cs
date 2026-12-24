@@ -81,9 +81,42 @@ public sealed class TaskRegistrarTests : IDisposable
     {
         Assert.Null(await Register("Other", Xml(Command)));
 
-        Assert.NotEqual("", Assert.IsType<string>(await Register("Updater", "<Task><Foo/></Task>")).Trim());
+        // The place in the XML alone ("(1,3):Task:") says little; the code can be looked up.
+        Assert.Contains("0x80041317", await Register("Updater", "<Task><Foo/></Task>"), StringComparison.Ordinal);
         Assert.Null(Find("Updater"));
     }
+
+    // Which of these work depends on the rights of the test: as an admin (CI) more than without. Both ways must agree.
+    [Theory]
+    [InlineData("")]
+    [InlineData("<Principal id=\"Author\"/>")]
+    [InlineData("<Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>")]
+    [InlineData("<Principal id=\"Author\"><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal>")]
+    [InlineData("<Principal id=\"Author\"><RunLevel>HighestAvailable</RunLevel></Principal>")]
+    [InlineData("<Principal id=\"Author\"><LogonType>S4U</LogonType></Principal>")]
+    [InlineData("<Principal id=\"Author\"><LogonType>Password</LogonType></Principal>")]
+    [InlineData("<Principal id=\"Author\"><GroupId>S-1-5-32-545</GroupId></Principal>")]
+    public async Task ResultIsTheSameAsWithSchtasks(string principal)
+    {
+        var xml = Xml(Command, principal.Length == 0 ? "" : $"<Principals>{principal}</Principals>");
+        var file = Path.Combine(_temp["TMP"] ?? _temp["TEMP"]!, $"pcmover-test-{Guid.NewGuid():N}.xml");
+        File.WriteAllText(file, xml, System.Text.Encoding.Unicode);
+        try
+        {
+            var schtasks = await ProcessRunner.RunAsync(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), ["/create", "/tn", $@"{_folder}\Other", "/xml", file], CancellationToken.None);
+            var problem = await Register("Updater", xml);
+
+            Assert.True((schtasks.ExitCode == 0) == (problem is null), $"schtasks {schtasks.ExitCode}: {schtasks.Output} / {problem}");
+            Assert.Equal(Describe(Find("Other")), Describe(Find("Updater")));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    private static string Describe(dynamic? task) =>
+        task is null ? "none" : $"{task.Definition.Principal.UserId}|{task.Definition.Principal.GroupId}|{task.Definition.Principal.LogonType}|{task.Definition.Principal.RunLevel}|{task.Enabled}";
 
     [Fact]
     public async Task CanceledImportRegistersNothing()
@@ -95,8 +128,8 @@ public sealed class TaskRegistrarTests : IDisposable
     private Task<string?> Register(string name, string xml, bool replace = false) =>
         TaskRegistrar.RegisterAsync($@"{_folder}\{name}", xml, replace, CancellationToken.None);
 
-    private static string Xml(string command) =>
-        $"""<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Actions><Exec><Command>{command}</Command></Exec></Actions></Task>""";
+    private static string Xml(string command, string principals = "") =>
+        $"""<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">{principals}<Actions><Exec><Command>{command}</Command></Exec></Actions></Task>""";
 
     private dynamic? Folder()
     {
