@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
 using PCMover.Core.Jobs;
 using PCMover.Core.Logging;
 using PCMover.Core.Model;
@@ -391,7 +390,8 @@ internal sealed class ImportPanel : UserControl
             {
                 return new PackageRow { Found = found, Manifest = ManifestStore.Load(found.Folder), Size = PackageFinder.Size(found.Folder) };
             }
-            catch (Exception ex) when (ex is LegacyPackageException or IncompletePackageException or InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
+            // Whatever is wrong with one package, the others stay in the list.
+            catch (Exception ex)
             {
                 return new PackageRow { Found = found, Error = ex.Message };
             }

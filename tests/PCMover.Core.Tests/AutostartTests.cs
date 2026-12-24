@@ -292,6 +292,11 @@ public sealed class AutostartTests : IDisposable
     [InlineData("Programs", @"Programs\Microsoft VS Code\Code.exe", false)]
     [InlineData("Packages", @"Packages\Some.App_8wekyb3d8bbwe\LocalState\a.dat", false)]
     [InlineData("Temp", @"Temp\x.cmd", false)]
+    // Nor one level deeper: a package that calls itself like such a folder would reach into other programs.
+    [InlineData("Packages", @"Discord\packages\RELEASES", false)]
+    [InlineData("Programs", @"Anwendungsdaten\Programs\Microsoft VS Code\Code.exe", false)]
+    [InlineData("Temp", "Vendor/TEMP/x.cmd", false)]
+    [InlineData("Microsoft", @"Vendor\Microsoft\a.dat", false)]
     [InlineData("Test App", @"Programs\TestApp\app.exe", false)]
     [InlineData("Test App", @"Packages\TestApp\a.dat", false)]
     [InlineData("Test App", @"Temp\TestApp\a.dat", false)]

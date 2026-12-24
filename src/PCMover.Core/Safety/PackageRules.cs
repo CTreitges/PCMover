@@ -110,8 +110,8 @@ public static class PackageRules
     /// A settings file must lie in a folder of the program, as the export finds them (WindowsExporter.MatchingFolders):
     /// a top folder named like the program, or vendor\program. Otherwise "settings only" could overwrite another
     /// program that lives in AppData (winget.exe in WindowsApps, OneDrive, XLSTART). Folders many programs share
-    /// count as neither, whatever the package calls itself: Programs holds per-user installs, which settings never
-    /// overwrite.
+    /// count as neither, on both levels and whatever the package calls itself: Programs holds per-user installs, which
+    /// settings never overwrite.
     /// </summary>
     private static bool InProgramSettingsFolder(PackageManifest manifest, string targetPath)
     {
@@ -121,7 +121,7 @@ public static class PackageRules
             return false;
         }
         var keywords = ProgramKeywords.From(manifest.ProgramName);
-        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]);
+        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]) && !SharedAppDataFolders.Contains(parts[1]);
     }
 
     private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
@@ -199,9 +199,13 @@ public static class PackageRules
         }
         foreach (var exec in actions)
         {
-            var commandElement = exec.Elements().FirstOrDefault(e => e.Name.LocalName == "Command");
-            var command = commandElement?.Value.Trim().Trim('"');
-            if (commandElement is null || string.IsNullOrEmpty(command) || command.Contains('%'))
+            // Exactly one: a second command would be registered without a check (review round 3).
+            if (exec.Elements().Where(e => e.Name.LocalName == "Command").ToList() is not [var commandElement])
+            {
+                return null;
+            }
+            var command = commandElement.Value.Trim().Trim('"');
+            if (command.Length == 0 || command.Contains('%'))
             {
                 return null;
             }
@@ -221,11 +225,14 @@ public static class PackageRules
     public static string? CheckTaskPlace(TaskEntry task)
     {
         var folder = task.TaskPath.Replace('/', '\\');
-        if (!folder.StartsWith('\\') || folder.Split('\\').Any(s => s is ".." or "."))
+        // The parts as the import passes them on: it drops separators at the end, "\" alone is the top folder.
+        var parts = folder.TrimEnd('\\').Split('\\')[1..];
+        // An empty part would hide the next one from the check below ("\\Microsoft", review round 3).
+        if (!folder.StartsWith('\\') || parts.Any(p => string.IsNullOrWhiteSpace(p.Replace(".", ""))))
         {
             return $"Aufgabenordner „{task.TaskPath}“ ist ungültig";
         }
-        if (folder.StartsWith(@"\Microsoft", StringComparison.OrdinalIgnoreCase))
+        if (parts.Length > 0 && parts[0].TrimStart().StartsWith("Microsoft", StringComparison.OrdinalIgnoreCase))
         {
             return $"Aufgabenordner „{task.TaskPath}“ gehört Windows";
         }
