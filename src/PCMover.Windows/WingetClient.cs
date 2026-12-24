@@ -23,7 +23,8 @@ public static class WingetClient
     /// winget from its fixed places only: the alias Windows keeps for the user, or the package folder in
     /// Program Files\WindowsApps, which only Windows writes. The PATH merely says which package folder is in use (winget
     /// for all users on a server). A winget.exe in any other PATH folder could be a planted one and would run with the
-    /// rights of the import.
+    /// rights of the import. What remains: the alias folder belongs to the user, so a program that already runs with
+    /// this user's rights could replace the alias.
     /// </summary>
     internal static string? FindExecutable(string path, string localAppData, string programFiles)
     {

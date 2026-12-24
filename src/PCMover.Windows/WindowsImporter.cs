@@ -326,21 +326,29 @@ public static class WindowsImporter
             }
             var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles)
                 ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
-            using var file = HeldFile.Create(Path.GetTempPath(), xml);
-            List<string> arguments = ["/create", "/tn", task.TaskPath.TrimEnd('\\') + "\\" + task.Name, "/xml", file.Path];
-            if (choice == ConflictChoice.Replace)
+            var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
+            await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
+            try
             {
-                arguments.Add("/f");
+                List<string> arguments = ["/create", "/tn", task.TaskPath.TrimEnd('\\') + "\\" + task.Name, "/xml", temp];
+                if (choice == ConflictChoice.Replace)
+                {
+                    arguments.Add("/f");
+                }
+                var result = await ProcessRunner.RunAsync(SystemTools.TaskScheduler, arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                if (result.ExitCode == 0)
+                {
+                    log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
+                }
+                else
+                {
+                    log.Write(LogEvent.Failed, $"Aufgabe {task.TaskPath}{task.Name}", result.Output.Trim());
+                    notes.Add($"Aufgabe {task.Name} nicht angelegt (schtasks {result.ExitCode})");
+                }
             }
-            var result = await ProcessRunner.RunAsync(SystemTools.TaskScheduler, arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
-            if (result.ExitCode == 0)
+            finally
             {
-                log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
-            }
-            else
-            {
-                log.Write(LogEvent.Failed, $"Aufgabe {task.TaskPath}{task.Name}", result.Output.Trim());
-                notes.Add($"Aufgabe {task.Name} nicht angelegt (schtasks {result.ExitCode})");
+                File.Delete(temp);
             }
         }
     }

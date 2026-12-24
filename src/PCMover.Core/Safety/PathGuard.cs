@@ -51,7 +51,7 @@ public static partial class PathGuard
                 reason = "Pfadteil länger als 255 Zeichen";
                 return false;
             }
-            if (ShortName().IsMatch(segment))
+            if (IsShortName(segment))
             {
                 reason = "Kurzname (8.3) im Pfad";
                 return false;
@@ -153,7 +153,9 @@ public static partial class PathGuard
         return real;
     }
 
-    // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.
+    /// <summary>8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.</summary>
+    internal static bool IsShortName(string segment) => ShortName().IsMatch(segment);
+
     [GeneratedRegex(@"~\d", RegexOptions.CultureInvariant)]
     private static partial Regex ShortName();
 

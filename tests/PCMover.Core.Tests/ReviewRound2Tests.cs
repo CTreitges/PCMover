@@ -140,6 +140,12 @@ public sealed class ReviewRound2Tests : IDisposable
     [InlineData(@"\...\Microsoft\", "x")]
     [InlineData(@"\ Microsoft\Windows\", "x")]
     [InlineData(@"\Vendor\\Sub\", "x")]
+    // Tasks are files below System32\Tasks: a short name can stand for the Windows folder there as well.
+    [InlineData(@"\MICROS~1\Windows\", "x")]
+    [InlineData(@"\Vendor\SUB~2", "x")]
+    [InlineData("\\Vendor\"\\", "x")]
+    [InlineData(@"\Vendor:x\", "x")]
+    [InlineData("\\Vendor\u0001\\", "x")]
     [InlineData(@"Vendor\", "x")]
     [InlineData(@"\Vendor\", @"..\x")]
     [InlineData(@"\Vendor\", " x")]
@@ -151,6 +157,7 @@ public sealed class ReviewRound2Tests : IDisposable
     [InlineData(@"\Vendor")]
     [InlineData(@"\Vendor\")]
     [InlineData(@"\Vendor Inc.\Tools v1.2\")]
+    [InlineData(@"\Vendor (x64) ~ {1A2B}\")]
     public void OwnTaskFolderIsAllowed(string folder) =>
         Assert.Null(PackageRules.CheckTaskPlace(new TaskEntry { TaskPath = folder, Name = "Updater" }));
 
