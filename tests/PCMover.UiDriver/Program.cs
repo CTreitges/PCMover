@@ -149,31 +149,38 @@ internal static partial class Program
         GuiHandle.WaitUntil(() => PackagesLoaded().IsMatch(gui.Text("LblImportStatus")), 180, "Pakete geladen");
         Console.WriteLine($"Pakete: {gui.Text("LblImportStatus")}");
         gui.Screenshot("04-import-pakete.png", gui.Window);
+        using var meter = new ResponseMeter(gui.Handle);
         gui.Click("BtnImport");
 
-        var dialogs = 0;
+        var dialogs = new HashSet<IntPtr>();
         var options = 0;
         var watch = Stopwatch.StartNew();
-        while (!gui.Text("TotalText").StartsWith("Import beendet", StringComparison.Ordinal))
+        while (!SafeName(gui, "TotalText").StartsWith("Import beendet", StringComparison.Ordinal))
         {
             if (watch.Elapsed > TimeSpan.FromMinutes(15))
             {
                 throw new TimeoutException("Import endet nicht");
             }
-            var dialog = gui.Dialog("ConflictDialog");
-            if (dialog is not null)
+            if (SafeDialog(gui) is { } dialog)
             {
-                var buttons = new[] { "BtnSkip", "BtnSettings", "BtnReplace" }
-                    .Select(id => dialog.FindFirstDescendant(cf => cf.ByAutomationId(id)))
-                    .ToList();
-                if (dialogs == 0)
+                // A dialog can close while UI Automation still asks it something. The call then runs into its time-out
+                // although the answer has arrived (runs of 2026-12-09 and 2026-12-24), so the next round looks again.
+                // Counted by window, so a dialog that is asked twice is still one.
+                try
                 {
-                    options = buttons.Count(b => b is not null);
-                    gui.Screenshot("05-konflikt-dialog.png");
-                    Console.WriteLine($"Dialog: {dialog.FindFirstDescendant(cf => cf.ByAutomationId("ConflictQuestion"))?.Name}");
+                    if (dialogs.Add(dialog.Properties.NativeWindowHandle.Value) && dialogs.Count == 1)
+                    {
+                        options = new[] { "BtnSkip", "BtnSettings", "BtnReplace" }.Count(id => dialog.FindFirstDescendant(cf => cf.ByAutomationId(id)) is not null);
+                        gui.Screenshot("05-konflikt-dialog.png");
+                        Console.WriteLine($"Dialog: {dialog.FindFirstDescendant(cf => cf.ByAutomationId("ConflictQuestion"))?.Name}");
+                    }
                 }
-                dialogs++;
-                buttons[1]!.AsButton().Invoke();
+                catch (Exception ex) when (ex is COMException or InvalidOperationException or FlaUIException)
+                {
+                    Console.WriteLine($"Dialog antwortet nicht mehr nach {watch.Elapsed.TotalSeconds:F1} s: {ex.Message}");
+                    continue;
+                }
+                SafeInvoke(dialog, "BtnSettings");
                 Thread.Sleep(300);
                 continue;
             }
@@ -183,6 +190,7 @@ internal static partial class Program
             }
             Thread.Sleep(200);
         }
+        meter.Stop();
         var report = gui.Value("TxtReport");
         gui.Screenshot("06-import-bericht.png", gui.Window);
         Console.WriteLine("Bericht:");
@@ -193,8 +201,10 @@ internal static partial class Program
             .ToList();
         var settingsOnly = expected.Count(name => report.Contains($"{name}: nur Einstellungen", StringComparison.Ordinal));
         Console.WriteLine($"KONFLIKT-CHECK: Dialog {options} Optionen, Backup {(backups.Count > 0 ? "ja" : "nein")}, " +
-            $"Dialoge {dialogs}, nur Einstellungen {settingsOnly}/{expected.Count}, Sicherungen mit Inhalt {backups.Count}");
-        return options == 3 && backups.Count > 0 && dialogs == expected.Count && settingsOnly == expected.Count;
+            $"Dialoge {dialogs.Count}, nur Einstellungen {settingsOnly}/{expected.Count}, Sicherungen mit Inhalt {backups.Count}, " +
+            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen)");
+        // The loop above forgives a dialog that does not answer; a window that hangs is still an error.
+        return options == 3 && backups.Count > 0 && dialogs.Count == expected.Count && settingsOnly == expected.Count && meter.Max < ResponseMeter.NoAnswerMs;
     }
 
     /// <summary>
