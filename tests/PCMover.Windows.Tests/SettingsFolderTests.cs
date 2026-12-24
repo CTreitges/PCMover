@@ -19,6 +19,7 @@ public sealed class SettingsFolderTests : IDisposable
     [InlineData("Test App", @"packages\TestApp", false)]
     [InlineData("Test App", @"Temp\TestApp", false)]
     [InlineData("Programs", "Programs", false)]
+    [InlineData("Packages", @"Discord\packages", false)]
     [InlineData("Test App", @"Vendor\Sub\TestApp", false)]
     [InlineData("Test App", @"Classes\TestApp", true)]
     public void ExportAndImportAgreeOnTheFolder(string program, string folder, bool settings)

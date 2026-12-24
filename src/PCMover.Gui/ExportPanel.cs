@@ -85,6 +85,16 @@ internal sealed class ExportPanel : UserControl
         _openFolder = Ui.Button("BtnOpenExportFolder", "Ordner öffnen", (_, _) => Ui.OpenFolder(_folder.Text));
         _openFolder.Visible = false;
 
+        var note = new Label
+        {
+            Name = "LblExportNote",
+            Dock = DockStyle.Bottom,
+            Height = 24,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Text = "Pakete sind unverschlüsselt und können gespeicherte Anmeldedaten enthalten. Bitte sicher aufbewahren.",
+        };
+
         _queue = new QueueView("Export");
         var queueBox = new GroupBox { Text = "Export-Warteschlange", Dock = DockStyle.Fill, Padding = new Padding(6) };
         queueBox.Controls.Add(_queue);
@@ -96,6 +106,7 @@ internal sealed class ExportPanel : UserControl
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, FixedPanel = FixedPanel.Panel2 };
         split.Panel1.Controls.Add(_list);
         split.Panel1.Controls.Add(_status);
+        split.Panel1.Controls.Add(note);
         split.Panel1.Controls.Add(startBar);
         split.Panel2.Controls.Add(queueBox);
         Ui.KeepLowerHeight(split, 270);
