@@ -11,6 +11,16 @@ public class ProgramKeywordsTests
     [InlineData("Notepad++ (64-bit x64)", "Notepad++")]
     [InlineData("PCMover Test App", "PCMoverTestApp")]
     [InlineData("PCMover Test App", "PCMover Test App")]
+    // A number at the start is part of the name, not a version.
+    [InlineData("7-Zip 24.08 (x64)", "7-Zip")]
+    [InlineData("7-Zip", "7-Zip")]
+    [InlineData("4K Video Downloader+", "4K Video Downloader+")]
+    [InlineData("360 Total Security 11.0", "360 Total Security")]
+    [InlineData("3uTools(x64) 3.10", "3uTools")]
+    [InlineData("1Password", "1Password")]
+    [InlineData("  7-Zip 24.08", "7-Zip")]
+    [InlineData("(x64) 7-Zip 24.08", "7-Zip")]
+    [InlineData("2048", "2048")]
     public void FindsOwnFolderNames(string displayName, string folder) =>
         Assert.True(ProgramKeywords.From(displayName).Matches(folder), string.Join(",", ProgramKeywords.From(displayName).Words));
 
@@ -18,6 +28,12 @@ public class ProgramKeywordsTests
     [InlineData("Microsoft Visual C++ 2015-2022 Redistributable (x64)", "Microsoft")]
     [InlineData("VLC media player", "VideoLAN")]
     [InlineData("Notepad++ (64-bit x64)", "Notepad")]
+    [InlineData("7-Zip 24.08 (x64)", "Zip")]
+    // A first word of digits only names no program.
+    [InlineData("360 Total Security 11.0", "360")]
+    [InlineData("2007 Microsoft Office", "2007")]
+    // A version behind the name still goes, also a year.
+    [InlineData("Foo 2024", "Foo 2024")]
     // A name that shrinks to a vendor word must not claim the vendor's whole folder.
     [InlineData("Microsoft 365", "Microsoft")]
     [InlineData("Microsoft 365 - de-de", "Microsoft")]

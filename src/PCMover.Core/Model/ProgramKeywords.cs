@@ -40,7 +40,7 @@ public sealed partial class ProgramKeywords
             words.Add(cleaned);
         }
         var first = cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (first is { Length: >= 3 } && !Generic.Contains(first) && !words.Contains(first, StringComparer.OrdinalIgnoreCase))
+        if (first is { Length: >= 3 } && !first.All(char.IsAsciiDigit) && !Generic.Contains(first) && !words.Contains(first, StringComparer.OrdinalIgnoreCase))
         {
             words.Add(first);
         }
@@ -75,7 +75,8 @@ public sealed partial class ProgramKeywords
     [GeneratedRegex(@"\([^)]*\)|\[[^\]]*\]")]
     private static partial Regex Brackets();
 
-    [GeneratedRegex(@"(?<![\p{L}+])v?\d+(\.\d+)*[a-z]?(?![\p{L}])", RegexOptions.IgnoreCase)]
+    // Not at the start: there a number belongs to the name ("7-Zip", "4K Video Downloader").
+    [GeneratedRegex(@"(?<!^\s*[\d.]*)(?<![\p{L}+])v?\d+(\.\d+)*[a-z]?(?![\p{L}])", RegexOptions.IgnoreCase)]
     private static partial Regex VersionLike();
 
     [GeneratedRegex(@"\b(x64|x86|amd64|arm64|64-bit|32-bit|release|version|edition)\b", RegexOptions.IgnoreCase)]
