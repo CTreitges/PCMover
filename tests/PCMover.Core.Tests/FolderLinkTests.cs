@@ -219,6 +219,40 @@ public sealed class FolderLinkTests : IDisposable
         Assert.True(File.Exists(Path.Combine([otherDrive, "moved", .. targetPath[(movedFolder.Length + 1)..].Split('\\')])));
     }
 
+    [Theory]
+    // As on a German Windows: AppData\Local\Anwendungsdaten leads back to AppData\Local.
+    [InlineData("Anwendungsdaten", KnownRoot.LocalAppData, KnownRoot.LocalAppData, "", @"Programs\Microsoft VS Code\Code.exe")]
+    [InlineData("Anwendungsdaten", KnownRoot.LocalAppData, KnownRoot.LocalAppData, "", @"Microsoft\WindowsApps\winget.exe")]
+    // The same rule for a link to a folder inside AppData, to the other AppData folder and to one around both.
+    [InlineData("Test App", KnownRoot.LocalAppData, KnownRoot.LocalAppData, "Programs", @"TestApp\app.exe")]
+    [InlineData("Test App", KnownRoot.RoamingAppData, KnownRoot.LocalAppData, "", @"TestApp\a.dat")]
+    [InlineData("Local", KnownRoot.LocalAppData, KnownRoot.Documents, "..", @"Local\Programs\app.exe")]
+    public async Task SettingsBehindASecondNameOfAppDataAreLeftOut(string program, KnownRoot root, KnownRoot linkRoot, string linkFolder, string behindTheLink)
+    {
+        _manifest.ProgramName = program;
+        MakeFolderLink(Path.Combine(Root(root), "Anwendungsdaten"), Path.GetFullPath(Path.Combine(Root(linkRoot), linkFolder)));
+        AddFile(root, @"Anwendungsdaten\" + behindTheLink, FileKind.Settings);
+
+        var (report, log) = await CheckAndImport();
+
+        Assert.Empty(Written());
+        Assert.True(report.Ok, string.Join("; ", report.Errors));
+        Assert.Contains("Ordner-Verknüpfung", Assert.Single(report.BlockedFiles), StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains($@" BLOCKED {root}\Anwendungsdaten\", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task InstallFolderBehindASecondNameOfAppDataIsRejected()
+    {
+        MakeFolderLink(Path.Combine(Root(KnownRoot.LocalAppData), "Anwendungsdaten"), Root(KnownRoot.LocalAppData));
+        InstallInto(KnownRoot.LocalAppData, @"Anwendungsdaten\Programs\AndereApp");
+
+        var (report, _) = await CheckAndImport();
+
+        Assert.Empty(Written());
+        Assert.Contains(report.Errors, e => e.Contains("Ordner-Verknüpfung", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task RootThatIsItselfAFolderLinkStillWorks()
     {

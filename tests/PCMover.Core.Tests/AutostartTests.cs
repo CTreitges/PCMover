@@ -124,6 +124,18 @@ public sealed class AutostartTests : IDisposable
         { KnownRoot.RoamingAppData, @"OtherApp\config.xml", FileKind.Settings, ConflictChoice.SettingsOnly },
         // The vendor level is not searched below Microsoft, so "Microsoft\<program name>" is no folder of the program.
         { KnownRoot.RoamingAppData, @"Microsoft\TestApp\config.xml", FileKind.Settings, ConflictChoice.SettingsOnly },
+        // Documents and links go only where the export takes them from: as a "document" a package could overwrite any
+        // program, because only program files must lie inside the install folder.
+        { KnownRoot.ProgramFiles, @"OtherApp\other.exe", FileKind.Document, ConflictChoice.Install },
+        { KnownRoot.ProgramFiles, @"OtherApp\other.exe", FileKind.Shortcut, ConflictChoice.Replace },
+        { KnownRoot.ProgramFilesX86, @"OtherApp\other.exe", FileKind.Document, ConflictChoice.Replace },
+        { KnownRoot.ProgramFiles, @"TestApp\app2.exe", FileKind.Document, ConflictChoice.Install },
+        { KnownRoot.LocalAppData, @"Microsoft\WindowsApps\winget.exe", FileKind.Document, ConflictChoice.Install },
+        { KnownRoot.RoamingAppData, @"TestApp\App.lnk", FileKind.Shortcut, ConflictChoice.Install },
+        { KnownRoot.Documents, @"TestApp\App.lnk", FileKind.Shortcut, ConflictChoice.Install },
+        // A number in the manifest that stands for no kind must not slip past the rules for the known ones.
+        { KnownRoot.ProgramFiles, @"OtherApp\other.exe", (FileKind)99, ConflictChoice.Install },
+        { KnownRoot.Documents, @"TestApp\notes.txt", (FileKind)(-1), ConflictChoice.Replace },
     };
 
     [Theory]
@@ -252,8 +264,8 @@ public sealed class AutostartTests : IDisposable
 
     [Fact]
     public void StartMenuRuleHoldsOnlyAtFolderBoundaries() =>
-        // "Start MenuX" is no Start Menu. A document, because settings files below Microsoft\ are left out anyway.
-        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Document }, EmptyPc.Resolve));
+        // "Start MenuX" is no Start Menu. A program file, because settings files below Microsoft\ are left out anyway.
+        Assert.Null(PackageRules.BlockedPlace(TestAppManifest, new PackageFile { Root = KnownRoot.RoamingAppData, TargetPath = @"Microsoft\Windows\Start MenuX\a.dat", Kind = FileKind.Program }, EmptyPc.Resolve));
 
     [Theory]
     [InlineData("Test App", @"testapp/config.ini", true)]
