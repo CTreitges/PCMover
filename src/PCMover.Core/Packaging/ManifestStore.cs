@@ -17,6 +17,9 @@ public static class ManifestStore
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>For reading a manifest: null in a field that is never null is an error here, not a crash later.</summary>
+    private static readonly JsonSerializerOptions StrictOptions = new(JsonOptions) { RespectNullableAnnotations = true };
+
     public static void Write(string packageDirectory, PackageManifest manifest) =>
         WriteJsonAtomic(Path.Combine(packageDirectory, ManifestFileName), manifest);
 
@@ -34,6 +37,8 @@ public static class ManifestStore
 
     /// <summary>
     /// Loads a package manifest. Rejects packages of PCMover v2 (threat T6) and packages whose export did not finish.
+    /// A manifest with unusable values is an <see cref="InvalidDataException"/>, so one damaged package never keeps the
+    /// others from being checked or listed.
     /// </summary>
     public static PackageManifest Load(string packageDirectory)
     {
@@ -42,16 +47,20 @@ public static class ManifestStore
         {
             throw new InvalidDataException($"Kein PCMover-Paket: {ManifestFileName} fehlt in {packageDirectory}");
         }
-        JsonNode? node;
         try
         {
-            node = JsonNode.Parse(File.ReadAllText(path));
+            return Parse(File.ReadAllText(path));
         }
-        catch (JsonException ex)
+        // InvalidOperationException: text that is no valid Unicode; ArgumentException: the same field twice.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             throw new InvalidDataException($"{ManifestFileName} ist beschädigt: {ex.Message}");
         }
-        if (node is not JsonObject obj)
+    }
+
+    private static PackageManifest Parse(string json)
+    {
+        if (JsonNode.Parse(json) is not JsonObject obj)
         {
             throw new InvalidDataException($"{ManifestFileName} ist beschädigt");
         }
@@ -64,18 +73,28 @@ public static class ManifestStore
             }
             throw new InvalidDataException($"{ManifestFileName} hat keine formatVersion");
         }
-        if (version.GetValueKind() != JsonValueKind.Number || version.GetValue<int>() != PackageManifest.CurrentFormatVersion)
+        if (version is not JsonValue number || !number.TryGetValue<int>(out var format) || format != PackageManifest.CurrentFormatVersion)
         {
             throw new InvalidDataException(
                 $"Paketformat {version} wird nicht unterstützt (erwartet {PackageManifest.CurrentFormatVersion})");
         }
-        var manifest = obj.Deserialize<PackageManifest>(JsonOptions)
+        var manifest = obj.Deserialize<PackageManifest>(StrictOptions)
             ?? throw new InvalidDataException($"{ManifestFileName} ist leer");
         if (!manifest.Complete)
         {
             throw new IncompletePackageException(manifest.ProgramName);
         }
-        if (manifest.Files.Any(f => string.IsNullOrEmpty(f.TargetPath)))
+        // The options above do not look at the entries of a list.
+        IEnumerable<object?>[] lists =
+        [
+            manifest.Files, manifest.RegistryFiles, manifest.RegistryRoots, manifest.MetaFileHashes.Values,
+            manifest.PathEntries, manifest.Services, manifest.ScheduledTasks, manifest.RatingReasons,
+        ];
+        if (lists.Any(list => list.Contains(null)))
+        {
+            throw new InvalidDataException($"{ManifestFileName} ist beschädigt: leerer Eintrag");
+        }
+        if (manifest.Files.Any(f => f.TargetPath.Length == 0))
         {
             throw new InvalidDataException($"{ManifestFileName} ist beschädigt: Datei ohne Ziel");
         }
