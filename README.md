@@ -90,7 +90,10 @@ deshalb so vertrauenswürdig wie der Ort, an dem es liegt: Importiere nur Pakete
 bewahre sie dort auf, wo sonst niemand schreiben kann (kein gemeinsamer Netz- oder Cloud-Ordner, kein Ordner direkt
 unter `C:\`). Ein Import legt Programmdateien, Verknüpfungen, Dienste und Aufgaben an; Dienste laufen mit
 dem Konto aus dem Paket, oft mit Systemrechten. Lief ein Dienst unter einem Benutzerkonto, legt der Import ihn nicht an
-und nennt ihn im Bericht: Das Passwort steht nicht im Paket.
+und nennt ihn im Bericht: Das Passwort steht nicht im Paket. Eine Aufgabe eines Benutzers läuft danach als
+importierender Benutzer. Läuft sie als Systemkonto, für eine Gruppe oder mit höchsten Rechten, steht das im Bericht,
+ebenso ein anderes Konto, das wegfällt.
+Wer die Aufgabe ändern darf, übernimmt der Import nie aus dem Paket.
 
 ## Kommandozeile
 

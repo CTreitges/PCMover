@@ -96,6 +96,9 @@ public sealed class TaskRegistrarTests : IDisposable
     [InlineData("<Principal id=\"Author\"><LogonType>S4U</LogonType></Principal>")]
     [InlineData("<Principal id=\"Author\"><LogonType>Password</LogonType></Principal>")]
     [InlineData("<Principal id=\"Author\"><GroupId>S-1-5-32-545</GroupId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-18</UserId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-19</UserId></Principal>")]
+    [InlineData("<Principal id=\"Author\"><UserId>S-1-5-20</UserId><RunLevel>HighestAvailable</RunLevel></Principal>")]
     public async Task ResultIsTheSameAsWithSchtasks(string principal)
     {
         var xml = Xml(Command, principal.Length == 0 ? "" : $"<Principals>{principal}</Principals>");
@@ -112,6 +115,28 @@ public sealed class TaskRegistrarTests : IDisposable
         finally
         {
             File.Delete(file);
+        }
+    }
+
+    // The comparison above also holds if both ways refuse. An admin (CI) must get the task with its account.
+    [Theory]
+    [InlineData("S-1-5-18")]
+    [InlineData("S-1-5-19")]
+    [InlineData("S-1-5-20")]
+    public async Task ABuiltInAccountStays(string sid)
+    {
+        var xml = PCMover.Core.Safety.TaskRights.Prepare(Xml(Command, $"<Principals><Principal id=\"Author\"><UserId>{sid}</UserId></Principal></Principals>"))!;
+
+        var problem = await Register("Updater", xml);
+
+        if (Environment.IsPrivilegedProcess)
+        {
+            Assert.Null(problem);
+            Assert.Contains($"<UserId>{sid}</UserId>", (string)Find("Updater")!.Xml);
+        }
+        else
+        {
+            Assert.NotNull(problem);
         }
     }
 
