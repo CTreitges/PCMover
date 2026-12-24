@@ -95,6 +95,7 @@ public sealed class RegistryRootTests : IDisposable
     [InlineData("Foo 1.2", "Foo 1.3", true)]
     [InlineData("7-Zip 24.08 (x64)", "7-Zip 23.01 (x64)", true)]
     [InlineData("7-Zip 24.08 (x64)", "Zip 3.0", false)]
+    [InlineData("12.0 Foo", "13.0 Foo", true)]
     [InlineData("Mozilla Firefox (x64 de)", "Mozilla Firefox (x64 en-US)", true)]
     [InlineData("Microsoft 365 - de-de", "Microsoft 365 - de-de", true)]
     [InlineData("Go", "Go", true)]
