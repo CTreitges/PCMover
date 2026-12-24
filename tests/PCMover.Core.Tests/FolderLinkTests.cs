@@ -206,6 +206,24 @@ public sealed class FolderLinkTests : IDisposable
         Assert.Contains(log, l => l.Contains($" BLOCKED {root}\\{targetPath}", StringComparison.Ordinal));
     }
 
+    // Windows has such links itself: Documents\Eigene Bilder leads to Pictures. A package can be named like one.
+    [Theory]
+    [InlineData("Eigene Bilder", "Eigene Bilder", @"Eigene Bilder\Urlaub\a.jpg")]
+    [InlineData("Test App", @"TestApp\Bilder", @"TestApp\Bilder\a.jpg")]
+    public async Task DocumentBehindAFolderLinkIsLeftOutAndReported(string program, string link, string targetPath)
+    {
+        _manifest.ProgramName = program;
+        MakeFolderLink(Path.Combine([Root(KnownRoot.Documents), .. link.Split('\\')]), OnDrive(@"Users\me\Pictures"));
+        AddFile(KnownRoot.Documents, targetPath, FileKind.Document);
+
+        var (report, log) = await CheckAndImport();
+
+        Assert.Empty(Written());
+        Assert.True(report.Ok, string.Join("; ", report.Errors));
+        Assert.Contains("Ordner-Verknüpfung", Assert.Single(report.BlockedFiles), StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains($@" BLOCKED Documents\{targetPath}", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(KnownRoot.RoamingAppData, "TestApp", @"TestApp\config.xml", FileKind.Settings)]
     [InlineData(KnownRoot.LocalAppData, "TestApp", @"TestApp\cache\a.dat", FileKind.Settings)]

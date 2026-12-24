@@ -133,6 +133,11 @@ public sealed class AutostartTests : IDisposable
         { KnownRoot.LocalAppData, @"Microsoft\WindowsApps\winget.exe", FileKind.Document, ConflictChoice.Install },
         { KnownRoot.RoamingAppData, @"TestApp\App.lnk", FileKind.Shortcut, ConflictChoice.Install },
         { KnownRoot.Documents, @"TestApp\App.lnk", FileKind.Shortcut, ConflictChoice.Install },
+        // A document lies in the program's own folder: PowerShell runs its profile at every start.
+        { KnownRoot.Documents, @"WindowsPowerShell\Microsoft.PowerShell_profile.ps1", FileKind.Document, ConflictChoice.Install },
+        { KnownRoot.Documents, @"PowerShell\Microsoft.PowerShell_profile.ps1", FileKind.Document, ConflictChoice.Replace },
+        { KnownRoot.Documents, @"OtherApp\notes.txt", FileKind.Document, ConflictChoice.Install },
+        { KnownRoot.Documents, "notes.txt", FileKind.Document, ConflictChoice.Install },
         // A number in the manifest that stands for no kind must not slip past the rules for the known ones.
         { KnownRoot.ProgramFiles, @"OtherApp\other.exe", (FileKind)99, ConflictChoice.Install },
         { KnownRoot.Documents, @"TestApp\notes.txt", (FileKind)(-1), ConflictChoice.Replace },
@@ -316,6 +321,24 @@ public sealed class AutostartTests : IDisposable
     {
         var manifest = new PackageManifest { ProgramName = programName };
         var reason = PackageRules.BlockedPlace(manifest, new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = targetPath, Kind = FileKind.Settings }, EmptyPc.Resolve);
+        Assert.True((reason is null) == allowed, reason ?? "allowed");
+    }
+
+    [Theory]
+    [InlineData("Test App", @"testapp/sub/notes.txt", true)]
+    [InlineData("Test App", @"Test App\notes.txt", true)]
+    // The program PowerShell keeps its own folder; the other one belongs to Windows, whatever the package calls itself.
+    [InlineData("PowerShell 7-x64", @"PowerShell\Microsoft.PowerShell_profile.ps1", true)]
+    [InlineData("Windows PowerShell", @"WindowsPowerShell\Microsoft.PowerShell_profile.ps1", false)]
+    [InlineData("WindowsPowerShell", @"windowspowershell/profile.ps1", false)]
+    // The export looks at the top folders only.
+    [InlineData("Test App", @"Vendor\TestApp\notes.txt", false)]
+    // A file that is named like the program is in no folder.
+    [InlineData("Test App", "TestApp", false)]
+    public void DocumentMustLieInTheFolderOfTheProgram(string programName, string targetPath, bool allowed)
+    {
+        var manifest = new PackageManifest { ProgramName = programName };
+        var reason = PackageRules.BlockedPlace(manifest, new PackageFile { Root = KnownRoot.Documents, TargetPath = targetPath, Kind = FileKind.Document }, EmptyPc.Resolve);
         Assert.True((reason is null) == allowed, reason ?? "allowed");
     }
 }

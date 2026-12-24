@@ -31,4 +31,18 @@ public sealed class SettingsFolderTests : IDisposable
         Assert.Equal(settings ? [full] : [], WindowsExporter.MatchingFolders(_appData.FullName, ProgramKeywords.From(program), appData: true));
         Assert.Equal(settings, PackageRules.BlockedPlace(manifest, file, _ => _appData.FullName) is null);
     }
+
+    [Theory]
+    [InlineData("Test App", "TestApp", true)]
+    [InlineData("PowerShell 7-x64", "PowerShell", true)]
+    [InlineData("Windows PowerShell", "WindowsPowerShell", false)]
+    [InlineData("Test App", @"Vendor\TestApp", false)]
+    public void ExportAndImportAgreeOnTheDocumentsFolder(string program, string folder, bool documents)
+    {
+        var full = Directory.CreateDirectory(Path.Combine(_appData.FullName, folder)).FullName;
+        var file = new PackageFile { Root = KnownRoot.Documents, TargetPath = folder + @"\profile.ps1", Kind = FileKind.Document };
+
+        Assert.Equal(documents ? [full] : [], WindowsExporter.MatchingFolders(_appData.FullName, ProgramKeywords.From(program), appData: false));
+        Assert.Equal(documents, PackageRules.BlockedPlace(new PackageManifest { ProgramName = program }, file, _ => _appData.FullName) is null);
+    }
 }

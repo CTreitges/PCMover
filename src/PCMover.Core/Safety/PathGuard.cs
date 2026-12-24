@@ -107,7 +107,8 @@ public static partial class PathGuard
     /// <summary>
     /// The first folder below <paramref name="root"/> on the way to <paramref name="relativeFolder"/> (included) that is
     /// a junction or another link on this PC, or null. Such a folder is a second name for another place, which rules on
-    /// the path text cannot see. The root itself does not count: this PC says where it is, not the package.
+    /// the path text cannot see. The root itself does not count: this PC says where it is, not the package. Neither does
+    /// a folder that OneDrive marks as its own: it is a reparse point as well, but leads nowhere else.
     /// </summary>
     public static string? FindFolderLink(string root, string relativeFolder)
     {
@@ -122,7 +123,7 @@ public static partial class PathGuard
             folder = Path.Combine(folder, segment);
             try
             {
-                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint) && new DirectoryInfo(folder).LinkTarget is not null)
                 {
                     return folder;
                 }

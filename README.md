@@ -78,7 +78,8 @@ die Erweiterungen der Browser. Hat der Ziel-PC unter derselben Kennung schon ein
 (oder einen ohne Namen) in der Liste der installierten Apps, bleibt er unverändert; vorhandene Befehle zum
 Deinstallieren ersetzt der Import nie. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht
 ins Startmenü; in Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`), und nur dorthin.
-Dokumente kommen nur in den Dokumente-Ordner. Eine andere Datei mit einem solchen Ziel wird ausgelassen und im
+Dokumente kommen nur in den Ordner des Programms unter „Dokumente“, nie in `WindowsPowerShell` (dort liegt das
+Profil, das PowerShell bei jedem Start ausführt) und nicht über eine Junction. Eine andere Datei mit einem solchen Ziel wird ausgelassen und im
 Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den Autostart-Ordner. Nennt ein Paket
 dasselbe Ziel zweimal, wird es abgelehnt.
 v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“

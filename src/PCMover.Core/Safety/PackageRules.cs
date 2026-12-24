@@ -30,11 +30,11 @@ public static class PackageRules
 
     /// <summary>
     /// Roots below which nothing is written through a junction. On the system drive it leads around the protected
-    /// folders (German Windows: C:\Programme is C:\Program Files, C:\Dokumente und Einstellungen is C:\Users). The
-    /// other roots stay open: users move AppData and program folders to another drive and leave a junction behind. Only
+    /// folders (German Windows: C:\Programme is C:\Program Files, C:\Dokumente und Einstellungen is C:\Users), in
+    /// Documents to other folders of the user (Documents\Eigene Bilder is Pictures). The other roots stay open: users move AppData and program folders to another drive and leave a junction behind. Only
     /// a top folder of AppData that leads back into AppData is refused there (<see cref="SecondNameOfAppData"/>).
     /// </summary>
-    private static readonly HashSet<KnownRoot> RootsWithoutFolderLinks = [KnownRoot.SystemDrive, .. LinkRoots];
+    private static readonly HashSet<KnownRoot> RootsWithoutFolderLinks = [KnownRoot.SystemDrive, KnownRoot.Documents, .. LinkRoots];
 
     /// <summary>The user's Start Menu as seen from RoamingAppData: a second way to the folder of the root StartMenu.</summary>
     private const string StartMenuBelowRoamingAppData = @"Microsoft\Windows\Start Menu";
@@ -145,6 +145,10 @@ public static class PackageRules
         {
             return "Einstellungsdatei außerhalb der Ordner dieses Programms";
         }
+        if (file.Kind == FileKind.Document && !InProgramDocumentsFolder(manifest, file.TargetPath))
+        {
+            return "Dokument außerhalb des Ordners dieses Programms";
+        }
         if (file.Root == KnownRoot.RoamingAppData && WinPath.RelativeIfBelow(StartMenuBelowRoamingAppData, file.TargetPath) is not null)
         {
             return "Startmenü und Autostart nur über die Wurzel StartMenu";
@@ -175,6 +179,19 @@ public static class PackageRules
         var keywords = ProgramKeywords.From(manifest.ProgramName);
         return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]) && !IsSharedAppDataFolder(parts[1]);
     }
+
+    /// <summary>A document must lie in a top folder of Documents named like the program, as the export finds them.</summary>
+    private static bool InProgramDocumentsFolder(PackageManifest manifest, string targetPath)
+    {
+        var parts = WinPath.Normalize(targetPath).Split('\\');
+        return parts.Length >= 2 && !IsWindowsDocumentsFolder(parts[0]) && ProgramKeywords.From(manifest.ProgramName).Matches(parts[0]);
+    }
+
+    /// <summary>
+    /// The folder in Documents whose profile Windows PowerShell runs at every start. It belongs to Windows and to no
+    /// program, so the export takes nothing from it and the import writes nothing into it.
+    /// </summary>
+    public static bool IsWindowsDocumentsFolder(string name) => name.Equals("WindowsPowerShell", StringComparison.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
 
