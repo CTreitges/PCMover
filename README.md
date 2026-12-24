@@ -28,6 +28,10 @@ nennt PCMover vor dem Start, welche Teile Admin brauchen, und bietet den Neustar
 Jedes Programm wird ein eigener Ordner im Zielordner. Diesen Ordner per USB-Stick oder Netzwerk auf den neuen PC
 kopieren.
 
+**Pakete sind nicht verschlüsselt.** Einstellungen aus AppData und Registry liegen darin so, wie das Programm sie
+gespeichert hat. Darunter können Anmeldedaten sein, z. B. Zugriffsschlüssel oder Passwörter. Wer das Paket lesen kann,
+kann sie auslesen. Bewahre Pakete nur dort auf, wo sonst niemand lesen kann, und lösche sie nach dem Umzug.
+
 ## Importieren (neuer PC)
 
 1. Tab „Importieren“: Paketordner wählen, „Pakete laden“. Jedes Paket erscheint mit Ampel, Inhalt und Prüfergebnis.
@@ -69,7 +73,8 @@ File Execution Options werden
 gesperrt und im Bericht genannt. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht ins
 Startmenü; über Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`). Eine andere Datei mit einem
 solchen Ziel wird ausgelassen und im Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den
-Autostart-Ordner. v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“
+Autostart-Ordner. Nennt ein Paket dasselbe Ziel zweimal, wird es abgelehnt.
+v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“
 abgelehnt, unvollständige Pakete ebenso.
 
 **Grenze der Prüfung:** Die Hashes stehen im Paket selbst (`manifest.json`). Die Prüfung erkennt beschädigte und

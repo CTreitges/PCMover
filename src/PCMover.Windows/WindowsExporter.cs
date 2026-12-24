@@ -11,7 +11,8 @@ namespace PCMover.Windows;
 /// </summary>
 public sealed class WindowsExporter
 {
-    private static readonly string[] NoVendorScan = ["Microsoft", "Classes", "Policies", "WOW6432Node", "Clients", "RegisteredApplications", "Wow6432Node"];
+    /// <summary>Keys below Software that are no vendor, so the search does not look for the program inside them.</summary>
+    private static readonly string[] NoVendorKeys = ["Microsoft", "Classes", "Policies", "WOW6432Node", "Clients", "RegisteredApplications", "Wow6432Node"];
 
     private readonly IReadOnlyList<ServiceInfo> _services;
     private readonly IReadOnlyList<ScheduledTaskInfo> _tasks;
@@ -55,7 +56,7 @@ public sealed class WindowsExporter
 
         foreach (var root in new[] { KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData })
         {
-            foreach (var folder in MatchingFolders(WindowsRoots.Resolve(root), keywords, vendorDepth: true))
+            foreach (var folder in MatchingFolders(WindowsRoots.Resolve(root), keywords, appData: true))
             {
                 // The install folder itself may lie in LocalAppData (per-user installs); it is already a source.
                 if (install is not null && PathGuard.RelativeIfBelow(folder, install) is not null)
@@ -69,7 +70,7 @@ public sealed class WindowsExporter
                 sources.Add(new SourceItem(root, folder, Path.GetRelativePath(WindowsRoots.Resolve(root), folder), FileKind.Settings));
             }
         }
-        foreach (var folder in MatchingFolders(WindowsRoots.Resolve(KnownRoot.Documents), keywords, vendorDepth: false))
+        foreach (var folder in MatchingFolders(WindowsRoots.Resolve(KnownRoot.Documents), keywords, appData: false))
         {
             sources.Add(new SourceItem(KnownRoot.Documents, folder, Path.GetFileName(folder), FileKind.Document));
         }
@@ -96,7 +97,8 @@ public sealed class WindowsExporter
         return new ExportPlan { Manifest = manifest, Sources = sources, Registry = registry, TaskXml = taskXml };
     }
 
-    private static IEnumerable<string> MatchingFolders(string root, ProgramKeywords keywords, bool vendorDepth)
+    /// <param name="appData">AppData: also look one level deeper (vendor\program), but not into the folders many programs share.</param>
+    internal static IEnumerable<string> MatchingFolders(string root, ProgramKeywords keywords, bool appData)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -106,15 +108,19 @@ public sealed class WindowsExporter
         foreach (var child in Directory.EnumerateDirectories(root, "*", options))
         {
             var name = Path.GetFileName(child);
+            if (appData && PackageRules.IsSharedAppDataFolder(name))
+            {
+                continue;
+            }
             if (keywords.Matches(name))
             {
                 yield return child;
             }
-            else if (vendorDepth && !NoVendorScan.Contains(name, StringComparer.OrdinalIgnoreCase))
+            else if (appData)
             {
                 foreach (var grandchild in Directory.EnumerateDirectories(child, "*", options))
                 {
-                    if (keywords.Matches(Path.GetFileName(grandchild)))
+                    if (keywords.Matches(Path.GetFileName(grandchild)) && !PackageRules.IsSharedAppDataFolder(Path.GetFileName(grandchild)))
                     {
                         yield return grandchild;
                     }
@@ -146,7 +152,7 @@ public sealed class WindowsExporter
                     keys.Add($@"{prefix}\{child}");
                     continue;
                 }
-                if (NoVendorScan.Contains(child, StringComparer.OrdinalIgnoreCase))
+                if (NoVendorKeys.Contains(child, StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
                 }

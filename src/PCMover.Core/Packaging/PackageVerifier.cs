@@ -51,12 +51,20 @@ public static class PackageVerifier
             errors.Add(installError);
         }
 
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in manifest.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!PathGuard.IsSafeRelative(file.TargetPath, out var reason))
             {
                 errors.Add($"Ziel „{file.TargetPath}“: {reason}");
+                continue;
+            }
+            // The export names every target once. A second entry could be written while the log, which keeps one line per
+            // target, says the first one was blocked.
+            if (!targets.Add($"{WinPath.Normalize(resolveRoot(file.Root))}\\{WinPath.Normalize(file.TargetPath)}"))
+            {
+                errors.Add($"Ziel „{file.Root}\\{file.TargetPath}“ steht mehrfach im Paket");
                 continue;
             }
             if (PackageRules.CheckFilePlace(manifest, file) is { } placeError)

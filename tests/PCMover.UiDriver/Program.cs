@@ -53,6 +53,10 @@ internal static partial class Program
     {
         GuiHandle.WaitUntil(() => StatusLoaded().IsMatch(gui.Text("LblExportStatus")), 180, "Programmliste geladen");
         Console.WriteLine($"Liste: {gui.Text("LblExportStatus")}");
+        if (!gui.Text("LblExportNote").Contains("unverschlüsselt", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Hinweis auf den Inhalt der Pakete fehlt");
+        }
         gui.Screenshot("01-liste-ampel.png", gui.Window);
 
         gui.SetText("TxtExportFolder", exportDir);

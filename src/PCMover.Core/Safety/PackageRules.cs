@@ -116,15 +116,18 @@ public static class PackageRules
     private static bool InProgramSettingsFolder(PackageManifest manifest, string targetPath)
     {
         var parts = WinPath.Normalize(targetPath).Split('\\');
-        if (parts.Length < 2 || SharedAppDataFolders.Contains(parts[0]))
+        if (parts.Length < 2 || IsSharedAppDataFolder(parts[0]))
         {
             return false;
         }
         var keywords = ProgramKeywords.From(manifest.ProgramName);
-        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]) && !SharedAppDataFolders.Contains(parts[1]);
+        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]) && !IsSharedAppDataFolder(parts[1]);
     }
 
     private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
+
+    /// <summary>A top folder of AppData many programs share. The export takes no settings from it, the import writes none into it.</summary>
+    public static bool IsSharedAppDataFolder(string name) => SharedAppDataFolders.Contains(name);
 
     /// <summary>Program files and every file on the system drive must lie inside the install folder.</summary>
     public static string? CheckFilePlace(PackageManifest manifest, PackageFile file)
