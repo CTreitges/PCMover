@@ -139,6 +139,32 @@ public class WindowsRootsTests
     }
 
     [Fact]
+    public void ProgramRegisteredUnderASecondNameOfAppDataGetsItsRealFolder()
+    {
+        // Windows keeps a junction in AppData\Local that leads back to it: "Application Data", on a German one
+        // "Anwendungsdaten". Reads only; without such a junction there is nothing to check.
+        var local = WindowsRoots.Resolve(KnownRoot.LocalAppData);
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var secondNames = LinksToLocalAppData(local).ToList();
+        // Several links on one way, as old installers wrote them: C:\Documents and Settings\me\Local Settings\Application
+        // Data. "Documents and Settings" exists on every Windows.
+        var fromProfile = LinksToLocalAppData(profile).Prepend(local).ToList();
+        var drive = WindowsRoots.Resolve(KnownRoot.SystemDrive);
+        var ways = from first in fromProfile
+                   from second in secondNames.Select(Path.GetFileName).Append("")
+                   from third in secondNames.Select(Path.GetFileName).Append("")
+                   let way = Path.Combine(first, second!, third!, @"Programs\Foo")
+                   from path in new[] { way, Path.Combine(drive, "Documents and Settings", Path.GetRelativePath(Path.Combine(drive, "Users"), way)) }
+                   select path;
+        Assert.All(ways, path => Assert.Equal((KnownRoot.LocalAppData, @"Programs\Foo", true), WindowsRoots.Split(path)));
+
+        IEnumerable<string> LinksToLocalAppData(string folder) =>
+            new DirectoryInfo(folder).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0 })
+                .Where(d => d.Attributes.HasFlag(FileAttributes.ReparsePoint) && string.Equals(d.LinkTarget, local, StringComparison.OrdinalIgnoreCase))
+                .Select(d => d.FullName);
+    }
+
+    [Fact]
     public void ProgramRegisteredUnderASecondFolderNameGetsItsRealFolder()
     {
         // Like C:\Programme\Foo on a German Windows. "Documents and Settings" (C:\Users) exists on every Windows, so

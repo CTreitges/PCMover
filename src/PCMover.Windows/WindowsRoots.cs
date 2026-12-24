@@ -33,15 +33,24 @@ public static class WindowsRoots
 
     /// <summary>
     /// Splits an absolute path into root and relative path; falls back to the system drive. A path under a second folder
-    /// name (German Windows: C:\Programme\Foo) counts as the folder it leads to, because the import refuses the second name.
+    /// name (German Windows: C:\Programme\Foo, AppData\Local\Anwendungsdaten\Foo) counts as the folder it leads to,
+    /// because the import refuses the second name.
     /// </summary>
-    public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath)
+    public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath) => Split(absolutePath, Resolve);
+
+    /// <param name="resolveRoot">Where the roots are; a test gives folders of its own.</param>
+    internal static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
-        if ((BelowInstallRoot(absolutePath) ?? BelowInstallRoot(BehindFolderLink(absolutePath))) is { } found)
+        var named = BelowInstallRoot(absolutePath, resolveRoot);
+        if (named is null || PackageRules.IsBehindSecondNameOfAppData(named.Value.Root, named.Value.Relative, resolveRoot))
+        {
+            named = BehindFolderLinks(absolutePath, resolveRoot) ?? named;
+        }
+        if (named is { } found)
         {
             return (found.Root, found.Relative, true);
         }
-        var drive = Resolve(KnownRoot.SystemDrive);
+        var drive = resolveRoot(KnownRoot.SystemDrive);
         var onDrive = PathGuard.RelativeIfBelow(drive, absolutePath);
         if (onDrive is not null)
         {
@@ -50,15 +59,11 @@ public static class WindowsRoots
         throw new InvalidOperationException($"Pfad liegt nicht auf dem Systemlaufwerk: {absolutePath}");
     }
 
-    private static (KnownRoot Root, string Relative)? BelowInstallRoot(string? absolutePath)
+    private static (KnownRoot Root, string Relative)? BelowInstallRoot(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
-        if (absolutePath is null)
-        {
-            return null;
-        }
         foreach (var root in InstallRoots)
         {
-            var folder = Resolve(root);
+            var folder = resolveRoot(root);
             if (string.IsNullOrEmpty(folder))
             {
                 continue;
@@ -72,17 +77,28 @@ public static class WindowsRoots
         return null;
     }
 
-    /// <summary>Where a path on the system drive really leads if a folder on the way is a junction; otherwise null.</summary>
-    private static string? BehindFolderLink(string absolutePath)
+    /// <summary>
+    /// The install root a path leads to if folders on the way are junctions, however many; otherwise null. Follows one
+    /// junction after the other and stops at the first name the import takes, because the next one may be a junction of
+    /// the user (C:\Programme\Foo is C:\Program Files\Foo, wherever the user moved that). The roots count with their
+    /// real place as well: the profile may lie on another drive.
+    /// </summary>
+    private static (KnownRoot Root, string Relative)? BehindFolderLinks(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
-        var drive = Resolve(KnownRoot.SystemDrive);
         try
         {
-            return PathGuard.RelativeIfBelow(drive, absolutePath) is { } relative
-                && PathGuard.FindFolderLink(drive, relative) is { } link
-                && Directory.ResolveLinkTarget(link, returnFinalTarget: true) is { } target
-                    ? Path.Combine(target.FullName, Path.GetRelativePath(link, absolutePath))
-                    : null;
+            var realRoots = InstallRoots.ToDictionary(root => root, root => resolveRoot(root) is { Length: > 0 } folder ? PathGuard.RealFolder(folder) : "");
+            string? path = absolutePath;
+            for (var links = 0; path is not null && links <= PathGuard.MaxLinks; links++)
+            {
+                if ((BelowInstallRoot(path, resolveRoot) ?? BelowInstallRoot(path, root => realRoots[root])) is { } found
+                    && !PackageRules.IsBehindSecondNameOfAppData(found.Root, found.Relative, resolveRoot))
+                {
+                    return found;
+                }
+                path = PathGuard.FollowFirstLink(path);
+            }
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

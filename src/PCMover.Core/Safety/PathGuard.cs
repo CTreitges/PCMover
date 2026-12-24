@@ -136,6 +136,45 @@ public static partial class PathGuard
         return null;
     }
 
+    /// <summary>More links than on any way that leads somewhere; junctions can also lead in a circle.</summary>
+    public const int MaxLinks = 32;
+
+    /// <summary>
+    /// The path with the first junction or other link on the way replaced by the place it names, or null if there is
+    /// none. One link at a time, so that the caller can stop at the first name it accepts.
+    /// </summary>
+    public static string? FollowFirstLink(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var folder = Path.GetPathRoot(full)!;
+        var segments = full[folder.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            folder = Path.Combine(folder, segments[i]);
+            if (new DirectoryInfo(folder) is { Exists: true } info && info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                && info.ResolveLinkTarget(returnFinalTarget: false) is { } target)
+            {
+                return Path.Combine([target.FullName, .. segments[(i + 1)..]]);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The folder with every link on the way to it resolved; parts that do not exist stay as they are.</summary>
+    public static string RealFolder(string folder)
+    {
+        var real = Path.GetFullPath(folder);
+        for (var links = 0; links < MaxLinks; links++)
+        {
+            if (FollowFirstLink(real) is not { } next)
+            {
+                return real;
+            }
+            real = next;
+        }
+        throw new IOException($"Zu viele Ordner-Verknüpfungen auf dem Weg zu {folder}");
+    }
+
     /// <summary>8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.</summary>
     internal static bool IsShortName(string segment) => ShortName().IsMatch(segment);
 
