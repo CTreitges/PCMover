@@ -18,8 +18,23 @@ public class ProgramKeywordsTests
     [InlineData("Microsoft Visual C++ 2015-2022 Redistributable (x64)", "Microsoft")]
     [InlineData("VLC media player", "VideoLAN")]
     [InlineData("Notepad++ (64-bit x64)", "Notepad")]
+    // A name that shrinks to a vendor word must not claim the vendor's whole folder.
+    [InlineData("Microsoft 365", "Microsoft")]
+    [InlineData("Microsoft 365 - de-de", "Microsoft")]
+    [InlineData("Microsoft 365 Apps for enterprise - de-de", "Microsoft")]
+    [InlineData("Google", "Google")]
+    [InlineData("Adobe", "Adobe")]
+    [InlineData("Adobe (64-bit)", "Adobe")]
     public void DoesNotMatchForeignFolders(string displayName, string folder) =>
         Assert.False(ProgramKeywords.From(displayName).Matches(folder));
+
+    [Fact]
+    public void VendorOnlyNameMentionsNoShortcut() =>
+        Assert.False(ProgramKeywords.From("Microsoft 365").MentionedIn("Microsoft Edge.lnk"));
+
+    [Fact]
+    public void LongerNameAfterVendorStillMatches() =>
+        Assert.True(ProgramKeywords.From("Microsoft 365 Apps for enterprise - de-de").Matches("Microsoft Apps for enterprise - de-de"));
 
     [Fact]
     public void ShortcutNamesAreMatched()
