@@ -72,7 +72,7 @@ internal sealed class ConflictDialog : Form
     /// <summary>The same for a folder that is there already: it may belong to another program. The folder and the warning stand in front of the text from the package.</summary>
     public static ConflictChoice Ask(IWin32Window owner, PackageManifest manifest, OccupiedFolder occupied, string backupRoot) =>
         Ask(owner, new ConflictDialog("Ordner schon vorhanden",
-            $"{occupied.Description}. Gehört er zu einem anderen Programm, bitte überspringen. Was soll PCMover mit {Named(manifest)} tun?",
+            $"{occupied.Description}. Gehören sie zu einem anderen Programm, bitte überspringen. Was soll PCMover mit {Named(manifest)} tun?",
             "In diesen Ordner schreiben und gleichnamige Dateien ersetzen, dann Einstellungen übernehmen.",
             backupRoot));
 
