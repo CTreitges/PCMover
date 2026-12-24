@@ -106,13 +106,16 @@ public class WingetListParserTests
         Assert.Null(WingetListParser.FindId(entries, "Git"));
     }
 
-    // The scan leaves such characters out of the name. On the screen they take no room, so the row is longer than its columns.
-    [Fact]
-    public void HiddenCharactersInANameNeitherHideTheProgramNorCutItsId()
+    // The scan leaves such characters out of the name. winget counts most of them as one column, so the row keeps its
+    // columns; one that it counts as none (a joiner) makes the row longer.
+    [Theory]
+    [InlineData("\u200E\u202A\u202C", true)]
+    [InlineData("\u200D", false)]
+    public void HiddenCharactersInANameNeitherHideTheProgramNorCutItsId(string marks, bool oneColumnEach)
     {
-        const string marks = "\u200E\u202A\u202C";
-        var output = German.Replace("VLC media player    ", $"VLC{marks} media player    ", StringComparison.Ordinal)
-            .Replace("Notepad++ (64-bit x64)", $"{marks}Notepad++ (64-bit x64)", StringComparison.Ordinal);
+        var room = new string(' ', oneColumnEach ? marks.Length : 0);
+        var output = German.Replace($"VLC media player{room}", $"VLC{marks} media player", StringComparison.Ordinal)
+            .Replace($"Notepad++ (64-bit x64){room}", $"{marks}Notepad++ (64-bit x64)", StringComparison.Ordinal);
 
         var entries = WingetListParser.Parse(output);
 

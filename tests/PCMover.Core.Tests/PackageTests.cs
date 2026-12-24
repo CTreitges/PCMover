@@ -107,6 +107,21 @@ public sealed class PackageTests : IDisposable
     public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
         Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
+    // Windows would read "a;\Tools" as two folders and fill in %PUBLIC%.
+    [Theory]
+    [InlineData("Foo", "bin", true)]
+    [InlineData("Foo", "", true)]
+    [InlineData("Foo", @"a;\Tools", false)]
+    [InlineData("Foo", "%PUBLIC%", false)]
+    [InlineData("Foo;x", "bin", false)]
+    [InlineData("Foo", @"..\bin", false)]
+    public async Task APathEntryNamesOneFolder(string installFolder, string entry, bool allowed)
+    {
+        var manifest = new PackageManifest { ProgramName = "Foo", InstallRoot = KnownRoot.ProgramFiles, InstallRelativePath = installFolder, PathEntries = [new PathEntry { RelativeToInstall = entry }] };
+        var report = await PackageVerifier.VerifyAsync(Path.GetTempPath(), manifest, EmptyPc.Resolve, null, CancellationToken.None);
+        Assert.Equal(allowed, report.Ok);
+    }
+
     [Theory]
     [InlineData(KnownRoot.LocalAppData, @"Programs\Microsoft VS Code")]
     [InlineData(KnownRoot.LocalAppData, "Discord")]

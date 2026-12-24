@@ -41,17 +41,33 @@ public sealed class OccupiedFolderTests : IDisposable
     [InlineData(@"PowerShell\7", "PowerShell Helper", @"PowerShell\7")]
     [InlineData(@"PowerShell\7\Modules\Git", "Git", @"PowerShell\7")]
     [InlineData(@"Tools\Odd", "Known", null)]
-    [InlineData(@"Tools\Odd", "Minecraft Launcher", @"Tools\Odd")]
+    [InlineData(@"Tools\Odd", "Minecraft Launcher", "Tools")]
+    // No program directly in the folder: JetBrains and Java keep theirs in bin.
+    [InlineData(@"Java\jdk-21\lib\new", null, @"Java\jdk-21")]
+    // Another version Windows lists: a new folder inside it, and "replace" for the first version only.
+    [InlineData(@"PostgreSQL\17\lib\new", null, @"PostgreSQL\17")]
+    [InlineData(@"PostgreSQL\17", "PostgreSQL 16", @"PostgreSQL\17")]
+    [InlineData(@"PostgreSQL\18", "PostgreSQL 16", @"PostgreSQL\18")]
+    [InlineData(@"PostgreSQL\16", "PostgreSQL 16", null)]
+    [InlineData(@"PostgreSQL\19", "PostgreSQL 16", null)]
+    // Its entry names the folder of the installer only.
+    [InlineData(@"PowerShell\7", "PowerShell 7.6", null)]
     public void AFolderWithFilesIsFoundUnlessItBelongsToTheReplacedProgram(string target, string? replaced, string? expected)
     {
         File.WriteAllText(Path.Combine(Folder(@"PowerShell\7"), "pwsh.exe"), "");
         File.WriteAllText(Path.Combine(Folder(@"Vendor\Other"), "other.exe"), "");
         File.WriteAllText(Path.Combine(Folder(@"Tools\Odd"), "readme.txt"), "");
+        File.WriteAllText(Path.Combine(Folder(@"Java\jdk-21"), "release"), "");
+        File.WriteAllText(Path.Combine(Folder(@"PostgreSQL\18"), "readme.txt"), "");
+        File.WriteAllText(Path.Combine(Folder("Vendor"), "desktop.ini"), "");
         Folder("Empty");
         ProgramInfo[] installed =
         [
             new() { Name = "PowerShell 7 (x64)" },
             new() { Name = "PowerShell Helper" },
+            new() { Name = "PowerShell 7.6", InstallLocation = Path.Combine(_work.FullName, "Package Cache"), InstallFolderProblem = "not a program folder" },
+            new() { Name = "PostgreSQL 16", InstallLocation = Folder(@"PostgreSQL\16") },
+            new() { Name = "PostgreSQL 17", InstallLocation = Folder(@"PostgreSQL\17") },
             new() { Name = "Git" },
             new() { Name = "Known", InstallLocation = Folder("Tools") },
             new() { Name = "Minecraft Launcher", InstallLocation = Root(KnownRoot.ProgramFiles) },
@@ -110,7 +126,13 @@ public sealed class OccupiedFolderTests : IDisposable
         Assert.Equal(content, File.ReadAllText(Path.Combine(RealFolder, "app.exe")));
         Assert.Equal(result, outcome.Choice);
         Assert.Equal(answer is null ? [] : [RealFolder], asked);
-        Assert.Equal(content == "old", outcome.Notes.Any(n => n.StartsWith("Programmdateien nicht übertragen", StringComparison.Ordinal) && n.Contains(RealFolder, StringComparison.Ordinal)));
+        var start = result switch
+        {
+            ConflictChoice.Skip => "Programm und Einstellungen übersprungen",
+            ConflictChoice.SettingsOnly => "Programmdateien nicht übertragen",
+            _ => "In einen vorhandenen Ordner geschrieben",
+        };
+        Assert.Contains(outcome.Notes, n => n.StartsWith(start, StringComparison.Ordinal) && n.Contains(RealFolder, StringComparison.Ordinal));
     }
 
     [Theory]

@@ -53,6 +53,15 @@ public class QueueTests
         Assert.Equal(expected, recorder.Snapshots.Last().Jobs.Select(j => j.State));
     }
 
+    // Log and backup are named after the job.
+    [Fact]
+    public void NoTwoJobsShareAFolder()
+    {
+        string[] names = ["A:B", "A?B", "Foo", "Foo.", "Foo "];
+        var folders = JobNames.MakeUnique([.. names.Select(name => new JobItem<int>(name, 1, 0))]).Select(i => PCMover.Core.Packaging.PackageWriter.SafeFolderName(i.Name)).ToList();
+        Assert.Equal(folders.Count, folders.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
     [Fact]
     public async Task ThirtyProgramsRunInParallelAndProgressIsMonotonic()
     {
