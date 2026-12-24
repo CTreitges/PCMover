@@ -17,7 +17,14 @@ public sealed class CloudExportTests : IDisposable
 
     private string Documents => Path.Combine(_work.FullName, "Documents");
 
-    public void Dispose() => _work.Delete(recursive: true);
+    private readonly List<string> _links = [];
+
+    public void Dispose()
+    {
+        // Deleting the whole folder fails at a junction ("access denied"), deleting the link itself does not.
+        _links.ForEach(Directory.Delete);
+        _work.Delete(recursive: true);
+    }
 
     [Fact]
     public void AFolderOfOneDriveIsFoundALinkIsNot()
@@ -113,11 +120,12 @@ public sealed class CloudExportTests : IDisposable
         return (plan, [.. ManifestStore.Load(package).Files.Select(f => f.TargetPath).Order(StringComparer.Ordinal)], log.Lines);
     }
 
-    private static void Junction(string link, string target)
+    private void Junction(string link, string target)
     {
         using var process = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, RedirectStandardOutput = true })!;
         process.StandardOutput.ReadToEnd();
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
+        _links.Add(link);
     }
 }
