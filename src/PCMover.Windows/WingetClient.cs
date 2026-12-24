@@ -10,19 +10,39 @@ public static class WingetClient
     private const int AlreadyInstalled = unchecked((int)0x8A150061);
     private const int NoApplicableUpdate = unchecked((int)0x8A15002B);
 
-    public static string? FindExecutable()
+    // Name of the package that brings winget: "<name>_<version>_<architecture>__<ID of the publisher>".
+    private const string PackageName = "Microsoft.DesktopAppInstaller_";
+    private const string PackagePublisher = "__8wekyb3d8bbwe";
+
+    public static string? FindExecutable() => FindExecutable(
+        Environment.GetEnvironmentVariable("PATH") ?? "",
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+
+    /// <summary>
+    /// winget from its fixed places only: the alias Windows keeps for the user, or the package folder in
+    /// Program Files\WindowsApps, which only Windows writes. The PATH merely says which package folder is in use (winget
+    /// for all users on a server). A winget.exe in any other PATH folder could be a planted one and would run with the
+    /// rights of the import. What remains: the alias folder belongs to the user, so a program that already runs with
+    /// this user's rights could replace the alias.
+    /// </summary>
+    internal static string? FindExecutable(string path, string localAppData, string programFiles)
     {
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps"));
-        foreach (var folder in paths)
-        {
-            var candidate = Path.Combine(folder.Trim('"'), "winget.exe");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-        return null;
+        var packages = Path.Combine(programFiles, "WindowsApps");
+        return path.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(folder => Path.TrimEndingDirectorySeparator(folder.Trim('"')))
+            .Where(folder => IsWingetPackage(folder, packages))
+            .Prepend(Path.Combine(localAppData, "Microsoft", "WindowsApps"))
+            .Select(folder => Path.Combine(folder, "winget.exe"))
+            .FirstOrDefault(File.Exists);
+    }
+
+    private static bool IsWingetPackage(string folder, string packages)
+    {
+        var name = Path.GetFileName(folder);
+        return name.StartsWith(PackageName, StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(PackagePublisher, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Path.GetDirectoryName(folder), packages, StringComparison.OrdinalIgnoreCase);
     }
 
     public static async Task<List<WingetEntry>> ListInstalledAsync(CancellationToken cancellationToken)

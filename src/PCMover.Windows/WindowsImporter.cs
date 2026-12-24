@@ -286,7 +286,7 @@ public static class WindowsImporter
             }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
-            var create = await ProcessRunner.RunAsync("sc.exe",
+            var create = await ProcessRunner.RunAsync(SystemTools.ServiceControl,
                 ["create", service.Name, "binPath=", binPath, "start=", service.StartMode, "DisplayName=", service.DisplayName ?? service.Name],
                 token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             if (create.ExitCode != 0)
@@ -298,7 +298,7 @@ public static class WindowsImporter
             log.Write(LogEvent.Copied, $"Dienst {service.Name}", $"Start {service.StartMode}");
             if (service.StartMode == "auto")
             {
-                var start = await ProcessRunner.RunAsync("sc.exe", ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                var start = await ProcessRunner.RunAsync(SystemTools.ServiceControl, ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
                 if (start.ExitCode != 0)
                 {
                     notes.Add($"Dienst {service.Name} angelegt, Start fehlgeschlagen (sc {start.ExitCode}); nach Neustart erneut prüfen");
@@ -335,7 +335,7 @@ public static class WindowsImporter
                 {
                     arguments.Add("/f");
                 }
-                var result = await ProcessRunner.RunAsync("schtasks.exe", arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                var result = await ProcessRunner.RunAsync(SystemTools.TaskScheduler, arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
                 if (result.ExitCode == 0)
                 {
                     log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
