@@ -110,8 +110,7 @@ public sealed class WindowsExporter
         {
             yield break;
         }
-        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var child in Directory.EnumerateDirectories(root, "*", options))
+        foreach (var child in SourceFiles.FoldersIn(root))
         {
             var name = Path.GetFileName(child);
             if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsDocumentsFolder(name))
@@ -124,7 +123,7 @@ public sealed class WindowsExporter
             }
             else if (appData)
             {
-                foreach (var grandchild in Directory.EnumerateDirectories(child, "*", options))
+                foreach (var grandchild in SourceFiles.FoldersIn(child))
                 {
                     if (keywords.Matches(Path.GetFileName(grandchild)) && !PackageRules.IsSharedAppDataFolder(Path.GetFileName(grandchild)))
                     {

@@ -123,6 +123,10 @@ internal static class Program
         }, printer, CancellationToken.None);
         var seconds = (DateTime.UtcNow - started).TotalSeconds;
         printer.Flush(queue.Tracker.Snapshot());
+        foreach (var item in items.Where(i => i.Payload.Plan.CloudNote is not null))
+        {
+            Console.WriteLine($"HINWEIS {item.Name}: {item.Payload.Plan.CloudNote}");
+        }
         return Finish(results, queue.MaxConcurrency, seconds, printer, options, failedEarly, null);
     }
 

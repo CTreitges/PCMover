@@ -245,6 +245,11 @@ internal sealed class ExportPanel : UserControl
             var failed = results.Count(r => r.State == JobState.Failed) + refused.Count;
             _queue.Finish($"Export beendet in {ProgressText.Duration(watch.Elapsed)}: {done} fertig, {canceled} abgebrochen, {failed} Fehler");
             _status.Text = refused.Count == 0 ? $"Pakete liegen in {outDir}" : $"Nicht exportiert: {string.Join("; ", refused)}";
+            var cloudNotes = items.Where(i => i.Payload.Plan.CloudNote is not null).Select(i => $"{i.Name}: {i.Payload.Plan.CloudNote}").ToList();
+            if (cloudNotes.Count > 0)
+            {
+                _status.Text += $" – {string.Join("; ", cloudNotes)}";
+            }
             _openFolder.Visible = true;
         }
         catch (Exception ex)
