@@ -274,6 +274,30 @@ public static class PackageRules
         }
         return ProgramKeywords.From(manifest.ProgramName).Matches(last);
     }
+
+    /// <summary>
+    /// Commands Windows runs from an uninstall entry. The import never replaces them in an entry the target PC already
+    /// has: uninstalling that program would then run a command from the package (review round 3, N1).
+    /// </summary>
+    public static readonly IReadOnlySet<string> UninstallCommands =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "UninstallString", "QuietUninstallString", "ModifyPath" };
+
+    /// <summary>
+    /// True if an uninstall entry of the target PC belongs to the program of the package. Compared without version and
+    /// language ("Foo 1.2" and "Foo 1.3"); a name without such a short form ("Microsoft 365") must be the same.
+    /// </summary>
+    public static bool IsSameProgram(string programName, string? targetName)
+    {
+        if (string.IsNullOrWhiteSpace(targetName))
+        {
+            return false;
+        }
+        var ours = ProgramKeywords.From(programName).FullNames;
+        var theirs = ProgramKeywords.From(targetName).FullNames;
+        return ours.Count > 0 && theirs.Count > 0
+            ? ours.Intersect(theirs, StringComparer.OrdinalIgnoreCase).Any()
+            : programName.Trim().Equals(targetName.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 /// <summary>Windows path operations on strings, so they behave the same in the Linux tests.</summary>
