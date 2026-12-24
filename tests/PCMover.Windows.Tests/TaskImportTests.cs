@@ -45,10 +45,10 @@ public sealed class TaskImportTests
         Assert.Contains("<UserId>S-1-5-19</UserId>", registered[@"\Service"]);
         Assert.Equal(
             [
-                @"Aufgabe Service läuft als NT AUTHORITY\LocalService",
-                "Aufgabe Highest läuft mit höchsten Rechten",
+                @"Aufgabe läuft als NT AUTHORITY\LocalService: Service",
+                "Aufgabe läuft mit höchsten Rechten: Highest",
                 "Aufgabe Refused nicht angelegt: Zugriff verweigert",
-                "Aufgabe External läuft mit höchsten Rechten",
+                "Aufgabe läuft mit höchsten Rechten: External",
                 "Aufgabe Broken nicht angelegt: Die Beschreibung der Aufgabe ist nicht lesbar",
             ],
             notes);

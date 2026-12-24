@@ -31,7 +31,7 @@ public static partial class TaskRights
     };
 
     /// <summary>The task XML with the rights cleaned up (see <see cref="Clean"/>), or null if it cannot be read.</summary>
-    /// <param name="rights">Gets the parts of the sentence "Aufgabe X läuft …" for the report.</param>
+    /// <param name="rights">Gets the parts of the sentence "Aufgabe läuft …: X" for the report.</param>
     public static string? Prepare(string taskXml, ICollection<string>? rights = null)
     {
         if (Parse(taskXml) is not { } doc)
@@ -50,11 +50,7 @@ public static partial class TaskRights
     internal static void Clean(XDocument doc, ICollection<string>? rights)
     {
         doc.Descendants().Where(e => e.Name.LocalName == "SecurityDescriptor").Remove();
-        // First in the line: a made-up account name behind it cannot hide it.
-        if (doc.Descendants().Any(e => e.Name.LocalName == "RunLevel" && e.Value.Trim() != "LeastPrivilege"))
-        {
-            rights?.Add("mit höchsten Rechten");
-        }
+        List<string> stays = [], goes = [];
         foreach (var element in doc.Descendants().Where(e => e.Name.LocalName is "UserId" or "GroupId").ToList())
         {
             // No parent: went away with the element around it.
@@ -70,26 +66,40 @@ public static partial class TaskRights
                 if (!isGroup && BuiltInSid(account) is { } sid)
                 {
                     element.Value = sid;
-                    rights?.Add($"als {BuiltInAccounts[sid]}");
+                    stays.Add($"als {BuiltInAccounts[sid]}");
                     continue;
                 }
                 if (isGroup && (KnownGroups.ContainsKey(account) || BuiltInGroup().IsMatch(account)))
                 {
                     element.Value = account;
-                    rights?.Add($"für die Gruppe „{KnownGroups.GetValueOrDefault(account, account)}“");
+                    stays.Add($"für die Gruppe „{KnownGroups.GetValueOrDefault(account, account)}“");
                     continue;
                 }
                 if (account.Length > 0 && (isGroup || !IsUserSid(account)))
                 {
-                    rights?.Add($"als importierender Benutzer statt unter dem Konto „{Printable(account)}“");
+                    goes.Add(account);
                 }
             }
             element.Remove();
         }
+        if (rights is null)
+        {
+            return;
+        }
+        // What the task really has comes first. Text that the package chose stands behind it, so it cannot hide it.
+        if (doc.Descendants().Any(e => e.Name.LocalName == "RunLevel" && e.Value.Trim() != "LeastPrivilege"))
+        {
+            rights.Add("mit höchsten Rechten");
+        }
+        stays.ForEach(rights.Add);
+        if (goes.Count > 0)
+        {
+            rights.Add($"{(stays.Count > 0 ? "ohne das" : "als importierender Benutzer statt unter dem")} Konto „{Printable(string.Join(", ", goes))}“");
+        }
     }
 
-    /// <summary>BUILTIN\x: only groups, the same on every PC. Other spellings of a number (0x220) are none that Windows writes.</summary>
-    [GeneratedRegex(@"^S-1-5-32-[1-9][0-9]*\z")]
+    /// <summary>BUILTIN\x: only groups, the same on every PC, with three digits. Longer numbers and other spellings (0x220) are none that Windows writes.</summary>
+    [GeneratedRegex(@"^S-1-5-32-[1-9][0-9]{2}\z")]
     private static partial Regex BuiltInGroup();
 
     private static string? BuiltInSid(string account)
@@ -110,8 +120,12 @@ public static partial class TaskRights
     private static bool IsUserSid(string account) =>
         account.StartsWith("S-1-5-21-", StringComparison.OrdinalIgnoreCase) || account.StartsWith("S-1-12-1-", StringComparison.OrdinalIgnoreCase);
 
-    private static string Printable(string text) =>
-        string.Concat(text.Where(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)));
+    /// <summary>Only visible characters, and not more than a line can show (the longest SID of a service has 62).</summary>
+    private static string Printable(string text)
+    {
+        var visible = string.Concat(text.Where(c => char.GetUnicodeCategory(c) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)));
+        return visible.Length > 80 ? visible[..80] + "…" : visible;
+    }
 
     internal static XDocument? Parse(string taskXml)
     {

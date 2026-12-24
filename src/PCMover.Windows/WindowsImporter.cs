@@ -373,7 +373,8 @@ public static class WindowsImporter
                 log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}", runs);
                 if (runs is not null)
                 {
-                    notes.Add($"Aufgabe {task.Name} {runs}");
+                    // The name comes from the package as well, so it stands behind the rights.
+                    notes.Add($"Aufgabe {runs}: {task.Name}");
                 }
             }
             else

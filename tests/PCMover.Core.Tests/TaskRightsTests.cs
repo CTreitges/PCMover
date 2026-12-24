@@ -114,12 +114,31 @@ public sealed class TaskRightsTests
     [InlineData("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")]
     [InlineData("S-1-5-21-1-2-3-500")]
     [InlineData("S-1-5-32-0x220")]
+    [InlineData("S-1-5-32-4294967840")]
     public void AnAccountInsteadOfAGroupGoesAndIsNamed(string account)
     {
         var (xml, rights) = Prepare(Xml($"<GroupId>{account}</GroupId><RunLevel>HighestAvailable</RunLevel>"));
 
         Assert.DoesNotContain("GroupId", xml);
         Assert.Equal($"mit höchsten Rechten, als importierender Benutzer statt unter dem Konto „{account}“", rights);
+    }
+
+    // A made-up account beside the real one must neither contradict it nor stand in front of it.
+    [Theory]
+    [InlineData("<GroupId>Foo</GroupId><UserId>S-1-5-18</UserId>", "als LocalSystem, ohne das Konto „Foo“")]
+    [InlineData("<UserId>S-1-5-18</UserId><GroupId>Foo</GroupId>", "als LocalSystem, ohne das Konto „Foo“")]
+    [InlineData("<UserId>Foo</UserId><UserId>S-1-5-19</UserId>", @"als NT AUTHORITY\LocalService, ohne das Konto „Foo“")]
+    [InlineData("<UserId>Foo</UserId><GroupId>S-1-5-32-544</GroupId><RunLevel>HighestAvailable</RunLevel>", "mit höchsten Rechten, für die Gruppe „Administratoren“, ohne das Konto „Foo“")]
+    [InlineData("<UserId>Foo</UserId><GroupId>Bar</GroupId>", "als importierender Benutzer statt unter dem Konto „Foo, Bar“")]
+    public void WhatTheTaskReallyHasComesFirst(string principal, string expected) =>
+        Assert.Equal(expected, Prepare(Xml(principal)).Rights);
+
+    [Fact]
+    public void ALongAccountIsCut()
+    {
+        var (_, rights) = Prepare(Xml($"<GroupId>{new string('x', 50_000)}</GroupId>"));
+
+        Assert.Equal($"als importierender Benutzer statt unter dem Konto „{new string('x', 80)}…“", rights);
     }
 
     // A made-up account must not turn the line in the report around or break it.
