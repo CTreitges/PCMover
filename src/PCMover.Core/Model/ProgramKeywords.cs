@@ -86,7 +86,8 @@ public sealed partial class ProgramKeywords
     [GeneratedRegex(@"^\s*[0-9]+(?!\.?\d)")]
     private static partial Regex LeadingNumber();
 
-    [GeneratedRegex(@"(?<![\p{L}+])v?\d+(\.\d+)*[a-z]?(?![\p{L}])", RegexOptions.IgnoreCase)]
+    // Not from the middle of a number: "x64" would become "x6".
+    [GeneratedRegex(@"(?<![\p{L}\d+])v?\d+(\.\d+)*[a-z]?(?![\p{L}])", RegexOptions.IgnoreCase)]
     private static partial Regex VersionLike();
 
     [GeneratedRegex(@"\b(x64|x86|amd64|arm64|64-bit|32-bit|release|version|edition)\b", RegexOptions.IgnoreCase)]
