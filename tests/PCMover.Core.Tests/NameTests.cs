@@ -85,6 +85,14 @@ public class ProgramKeywordsTests
         Assert.False(keywords.MentionedIn("Notepad++.lnk"));
     }
 
+    [Theory]
+    [InlineData("PowerShell 7-x64", "PowerShell 7 (x64).lnk", true)]
+    [InlineData("PowerShell 7-x64", "Windows PowerShell.lnk", false)]
+    [InlineData("PowerShell 7-x64", "Developer PowerShell for VS.lnk", false)]
+    [InlineData("VLC media player", "Start VLC media player.lnk", true)]
+    public void ANameOfOneWordMustStandAtTheStart(string program, string shortcut, bool mentioned) =>
+        Assert.Equal(mentioned, ProgramKeywords.From(program).MentionedIn(shortcut));
+
     [Fact]
     public void SharedFirstWordIsNoMention()
     {

@@ -69,6 +69,46 @@ public sealed class CloudExportTests : IDisposable
     }
 
     [Fact]
+    public async Task AMarkedFolderNobodyCanOpenDoesNotStopTheExport()
+    {
+        // Left behind by a program that is gone. Without the directory bit Windows opens it only through its owner.
+        const uint ownerless = 0x00000042;
+        var app = Directory.CreateDirectory(Path.Combine(Documents, "TestApp")).FullName;
+        File.WriteAllText(Path.Combine(app, "notes.txt"), "notes");
+        foreach (var folder in new[] { Path.Combine(Documents, "Orphan"), Path.Combine(app, "orphan") })
+        {
+            ReparsePoints.Mark(folder, ownerless);
+            _links.Add(folder);
+        }
+
+        Assert.Equal([app], WindowsExporter.MatchingFolders(Documents, ProgramKeywords.From("Test App"), appData: true));
+        var (plan, files, _) = await Export(app);
+        Assert.Equal([@"TestApp\notes.txt"], files);
+        Assert.Equal(5, plan.EstimateBytes());
+    }
+
+    [Fact]
+    public async Task AFolderOfOneDriveWithALongPathIsPackedToo()
+    {
+        var app = Path.Combine(Documents, "TestApp");
+        var deep = Path.Combine(app, new string('a', 120), new string('b', 120), "sub");
+        ReparsePoints.Mark(@"\\?\" + deep, ReparsePoints.OwnTag);
+        File.WriteAllText(Path.Combine(deep, "far down.txt"), "text");
+
+        var (_, files, _) = await Export(app);
+
+        Assert.EndsWith(@"\sub\far down.txt", Assert.Single(files), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Foo 7-x86", false)]
+    [InlineData("Foo (32-bit)", false)]
+    [InlineData("Foo 7-x64", true)]
+    [InlineData("Foo", true)]
+    public void A32BitProgramDoesNotTakeTheFolderOfThe64BitEdition(string program, bool programFiles) =>
+        Assert.Equal(programFiles, ProgramScanner.RootsFor(program).Contains(KnownRoot.ProgramFiles));
+
+    [Fact]
     public async Task FilesThatAreOnlyInTheCloudAreLeftOutAndNamed()
     {
         var app = Directory.CreateDirectory(Path.Combine(Documents, "TestApp")).FullName;

@@ -22,8 +22,10 @@ public sealed class ExportPlan
     public int OnlyInCloud { get; internal set; }
 
     /// <summary>For the user, or null if nothing was left out.</summary>
-    public string? CloudNote => OnlyInCloud == 0 ? null
-        : $"{OnlyInCloud} Dateien liegen nur in der Cloud und fehlen im Paket / {OnlyInCloud} files are only in the cloud and not in the package";
+    public string? CloudNote => NoteFor(OnlyInCloud);
+
+    public static string? NoteFor(int onlyInCloud) => onlyInCloud == 0 ? null
+        : $"{onlyInCloud} Dateien liegen nur in der Cloud und fehlen im Paket / {onlyInCloud} files are only in the cloud and not in the package";
 
     public long EstimateBytes() => Sources.Sum(s => SizeOf(s.SourcePath));
 
@@ -37,7 +39,15 @@ public sealed class ExportPlan
         {
             return 0;
         }
-        return SourceFiles.Below(path).Where(f => !f.OnlyInCloud).Sum(f => SafeLength(f.Path));
+        try
+        {
+            return SourceFiles.Below(path).Where(f => !f.OnlyInCloud).Sum(f => SafeLength(f.Path));
+        }
+        catch (IOException)
+        {
+            // Only an estimate: the export of this program reports the error, the others go on.
+            return 0;
+        }
     }
 
     private static long SafeLength(string file)
@@ -64,6 +74,7 @@ public static class PackageWriter
     public const string RegistryFile = "registry/registry.json";
     public const string TasksFolder = "tasks";
     public const string LogFileName = "export_log.txt";
+    private const string CloudOnly = "nur in der Cloud / only in the cloud";
 
     /// <summary>Folder name for a program: unsafe characters replaced, never empty.</summary>
     public static string SafeFolderName(string programName)
@@ -87,6 +98,7 @@ public static class PackageWriter
 
         context.Phase("Dateien zählen");
         var files = new List<(SourceItem Item, string File, string Target)>();
+        var onlyInCloudCount = 0;
         plan.OnlyInCloud = 0;
         void Add(SourceItem item, string file, string target, bool onlyInCloud)
         {
@@ -94,9 +106,9 @@ public static class PackageWriter
             {
                 files.Add((item, file, target));
             }
-            else if (log.Write(LogEvent.Skipped, $"{item.Root}\\{target}", "nur in der Cloud / only in the cloud"))
+            else if (log.Write(LogEvent.Skipped, $"{item.Root}\\{target}", CloudOnly))
             {
-                plan.OnlyInCloud++;
+                onlyInCloudCount++;
             }
         }
         foreach (var item in plan.Sources)
@@ -140,6 +152,13 @@ public static class PackageWriter
             var destination = PathGuard.Resolve(packageDirectory, packagePath);
             try
             {
+                if (SourceFiles.IsOnlyInCloud(file))
+                {
+                    // OneDrive has released it since the files were counted.
+                    log.Write(LogEvent.Skipped, $"{item.Root}\\{target}", CloudOnly);
+                    onlyInCloudCount++;
+                    continue;
+                }
                 var size = new FileInfo(file).Length;
                 var sha = await FileCopier.CopyAsync(file, destination, context.Done, token).ConfigureAwait(false);
                 manifest.Files.Add(new PackageFile
@@ -189,6 +208,7 @@ public static class PackageWriter
         token.ThrowIfCancellationRequested();
         manifest.Complete = true;
         ManifestStore.Write(packageDirectory, manifest);
+        plan.OnlyInCloud = onlyInCloudCount;
         if (plan.CloudNote is { } note)
         {
             log.Write(LogEvent.Info, manifest.ProgramName, note);

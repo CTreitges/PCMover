@@ -26,30 +26,57 @@ public static class SourceFiles
     }
 
     /// <summary>All files below the folder, and for each whether its content is only in the cloud.</summary>
-    public static IEnumerable<(string Path, bool OnlyInCloud)> Below(string folder) =>
-        new FileSystemEnumerable<(string, bool)>(folder, (ref FileSystemEntry entry) => (entry.ToFullPath(), IsOnlyInCloud(entry.Attributes)), Options(recurse: true))
+    public static IEnumerable<(string Path, bool OnlyInCloud)> Below(string folder)
+    {
+        using var files = new Walk<(string, bool)>(folder, folders: false, (ref FileSystemEntry entry) => (entry.ToFullPath(), IsOnlyInCloud(entry.Attributes)));
+        while (files.MoveNext())
         {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => !entry.IsDirectory && !IsLink(ref entry),
-            ShouldRecursePredicate = (ref FileSystemEntry entry) => !IsLink(ref entry),
-        };
+            yield return files.Current;
+        }
+    }
 
     /// <summary>The folders directly in the folder.</summary>
-    public static IEnumerable<string> FoldersIn(string folder) =>
-        new FileSystemEnumerable<string>(folder, (ref FileSystemEntry entry) => entry.ToFullPath(), Options(recurse: false))
+    public static IEnumerable<string> FoldersIn(string folder)
+    {
+        using var folders = new Walk<string>(folder, folders: true, (ref FileSystemEntry entry) => entry.ToFullPath());
+        while (folders.MoveNext())
         {
-            ShouldIncludePredicate = (ref FileSystemEntry entry) => entry.IsDirectory && !IsLink(ref entry),
-        };
+            yield return folders.Current;
+        }
+    }
+
+    /// <param name="folders">The folders directly in the folder; otherwise all files below it.</param>
+    private sealed class Walk<T>(string folder, bool folders, FileSystemEnumerable<T>.FindTransform transform)
+        : FileSystemEnumerator<T>(folder, new EnumerationOptions { RecurseSubdirectories = !folders, IgnoreInaccessible = true, AttributesToSkip = 0 })
+    {
+        private const int CannotAccessFile = 1920;
+
+        protected override bool ShouldIncludeEntry(ref FileSystemEntry entry) => entry.IsDirectory == folders && !IsLink(ref entry);
+
+        protected override bool ShouldRecurseIntoEntry(ref FileSystemEntry entry) => !IsLink(ref entry);
+
+        protected override T TransformEntry(ref FileSystemEntry entry) => transform(ref entry);
+
+        /// <summary>
+        /// A marked folder whose owner is gone cannot be opened. The search goes through folders of other programs, which
+        /// must not stop the export. In the program's own folder any other error does: files would be missing unseen.
+        /// </summary>
+        protected override bool ContinueOnError(int error) => folders || error == CannotAccessFile;
+    }
 
     /// <summary>Whether reading the file would download it first.</summary>
-    public static bool IsOnlyInCloud(string file) => IsOnlyInCloud(File.GetAttributes(file));
+    public static bool IsOnlyInCloud(string file) => IsOnlyInCloud(File.GetAttributes(file) & ~RecallOnOpen);
 
     private static bool IsOnlyInCloud(FileAttributes attributes) => (attributes & (RecallOnDataAccess | RecallOnOpen | FileAttributes.Offline)) != 0;
 
     private static bool IsLink(ref FileSystemEntry entry) =>
-        entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && PathGuard.StandsForAnotherPlace(entry.ToFullPath());
+        entry.Attributes.HasFlag(FileAttributes.ReparsePoint) && PathGuard.StandsForAnotherPlace(AnyLength(entry.ToFullPath()));
 
-    private static EnumerationOptions Options(bool recurse) =>
-        new() { RecurseSubdirectories = recurse, IgnoreInaccessible = true, AttributesToSkip = 0 };
+    /// <summary>Without the prefix Windows reads no tag at a path of 260 characters or more, and the entry would pass for a link.</summary>
+    private static string AnyLength(string path) =>
+        !OperatingSystem.IsWindows() || path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
+        : @"\\?\" + path;
 
     [DllImport("ntdll.dll")]
     private static extern sbyte RtlSetProcessPlaceholderCompatibilityMode(byte mode);

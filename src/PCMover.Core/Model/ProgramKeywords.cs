@@ -56,11 +56,15 @@ public sealed partial class ProgramKeywords
     /// <summary>True if a folder or key name is one of the program's names (exact, case-insensitive).</summary>
     public bool Matches(string name) => Words.Any(w => w.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>True if a shortcut file name mentions the program (e.g. "VLC media player.lnk").</summary>
+    /// <summary>
+    /// True if a shortcut file name mentions the program (e.g. "VLC media player.lnk"). A name of one word must stand at
+    /// the start: "Windows PowerShell.lnk" is not "PowerShell 7-x64".
+    /// </summary>
     public bool MentionedIn(string fileName)
     {
         var stem = Path.GetFileNameWithoutExtension(fileName);
-        return FullNames.Any(w => w.Length >= 4 && stem.Contains(w, StringComparison.OrdinalIgnoreCase))
+        var oneWord = FullNames.Count == 1;
+        return FullNames.Any(w => w.Length >= 4 && (oneWord ? stem.StartsWith(w, StringComparison.OrdinalIgnoreCase) : stem.Contains(w, StringComparison.OrdinalIgnoreCase)))
             || Matches(stem);
     }
 
