@@ -181,7 +181,7 @@ public static class RegistryGuard
         segments.Length > 2 && segments[2].Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase) ? 3 : 2;
 
     /// <summary>A value name without control characters; Windows reads "UninstallString\0x" as UninstallString.</summary>
-    public static bool IsValidValueName(string name) => !name.Any(char.IsControl);
+    public static bool IsValidValueName(string? name) => name?.Any(char.IsControl) != true;
 
     /// <summary>The uninstall entry a key is or lies in (…\CurrentVersion\Uninstall\&lt;id&gt;); null for every other key.</summary>
     public static string? UninstallEntryOf(string keyPath)

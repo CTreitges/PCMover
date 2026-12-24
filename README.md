@@ -72,8 +72,8 @@ Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Schlüssel
 File Execution Options werden gesperrt und im Bericht genannt. Dasselbe gilt für Bereiche, über die andere Programme
 Dateien laden, egal wie das Paket heißt: `Khronos` (Vulkan, OpenCL, OpenXR), `ODBC`, `JavaSoft`, `dotnet`,
 `Intel\MediaSDK`, `ASIO`, `VST`, `MozillaPlugins`, `NativeMessagingHosts`, `PKCS11Modules` und die Erweiterungen der
-Browser. Hat der Ziel-PC unter derselben Kennung schon ein anderes Programm (oder eins ohne Namen) in der Liste der
-installierten Apps, bleibt dessen Eintrag unverändert; vorhandene Befehle zum Deinstallieren ersetzt der Import nie.
+Browser. Hat der Ziel-PC unter derselben Kennung schon einen Eintrag eines anderen Programms (oder einen ohne
+Namen) in der Liste der installierten Apps, bleibt er unverändert; vorhandene Befehle zum Deinstallieren ersetzt der Import nie.
 Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht ins Startmenü; über Startmenü,
 Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`). Eine andere Datei mit einem solchen Ziel wird
 ausgelassen und im Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den Autostart-Ordner.

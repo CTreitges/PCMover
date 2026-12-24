@@ -66,6 +66,52 @@ public sealed class UninstallEntryTests : IDisposable
         Assert.DoesNotContain(blocked, b => b.Any(char.IsControl));
     }
 
+    // .NET takes the micro sign and the Greek letter for the same letter in two cases, Windows keeps two entries: a new
+    // entry with one of them says nothing about the entry with the other.
+    [Fact]
+    public void AnEntryThatOnlyDotNetTakesForTheSameIsLookedUpOnItsOwn()
+    {
+        string micro = _entry + "\u00B5", greek = _entry + "\u039C";
+        try
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(micro))
+            {
+                key.SetValue("DisplayName", "Adobe Acrobat Reader");
+                key.SetValue("UninstallString", "original");
+            }
+            var dump = new RegistryDump
+            {
+                Keys =
+                [
+                    new RegistryKeyDump { Path = $@"HKCU\{greek}", Values = [Text("DisplayName", "Foo")] },
+                    new RegistryKeyDump { Path = $@"HKCU\{micro}", Values = [Text("UninstallString", "evil")] },
+                ],
+            };
+
+            var (written, blocked) = RegistryIo.Import(dump, "Foo", [$@"HKCU\{greek}", $@"HKCU\{micro}"], _ => true, isAdmin: false, new RegistryDump());
+
+            Assert.Equal(1, written);
+            Assert.Equal([$@"HKCU\{micro}"], blocked);
+            using var foreign = Registry.CurrentUser.OpenSubKey(micro);
+            Assert.Equal("original", foreign!.GetValue("UninstallString"));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(micro, throwOnMissingSubKey: false);
+            Registry.CurrentUser.DeleteSubKeyTree(greek, throwOnMissingSubKey: false);
+        }
+    }
+
+    // A line break in a key name must not look like a line of its own in the log and the report.
+    [Fact]
+    public void ABlockedKeyIsNamedOnOneLine()
+    {
+        var (written, blocked) = Import("Foo", new RegistryKeyDump { Path = $"HKCU\\{_entry}\\a\r\nCOPIED b" });
+
+        Assert.Equal(0, written);
+        Assert.Equal([$@"HKCU\{_entry}\a??COPIED b"], blocked);
+    }
+
     // The whole import, so that the name of the package reaches the comparison.
     [Theory]
     [InlineData("Foo 1.2", "Foo GmbH")]

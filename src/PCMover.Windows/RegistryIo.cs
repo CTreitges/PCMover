@@ -92,14 +92,15 @@ public static class RegistryIo
     {
         var written = 0;
         var blocked = new List<string>();
-        // Looked up before the first write to an entry: afterwards it would carry the values of the package.
-        var entries = new Dictionary<string, EntryState>(StringComparer.OrdinalIgnoreCase);
+        // Looked up before the first write to an entry: afterwards it would carry the values of the package. Compared
+        // exactly, because .NET and Windows disagree on the case of some letters (micro sign and Greek mu).
+        var entries = new Dictionary<string, EntryState>(StringComparer.Ordinal);
         foreach (var keyDump in dump.Keys)
         {
             var path = RegistryGuard.Normalize(keyDump.Path);
             if (!RegistryGuard.IsAllowed(path, programRoots, out _))
             {
-                blocked.Add(path);
+                blocked.Add(Printable(path));
                 continue;
             }
             if (!include(path))
@@ -133,7 +134,7 @@ public static class RegistryIo
             {
                 if (!RegistryGuard.IsValidValueName(value.Name))
                 {
-                    blocked.Add($"{path} (Wert „{string.Concat(value.Name.Select(c => char.IsControl(c) ? '?' : c))}“)");
+                    blocked.Add(Printable($"{path} (Wert „{value.Name}“)"));
                     continue;
                 }
                 if (state == EntryState.Own && PackageRules.UninstallCommands.Contains(value.Name))
@@ -155,6 +156,9 @@ public static class RegistryIo
         }
         return (written, blocked);
     }
+
+    /// <summary>A name from the package on one line, for the log and the report.</summary>
+    private static string Printable(string name) => string.Concat(name.Select(c => char.IsControl(c) ? '?' : c));
 
     /// <summary>Uninstall entry on the target PC: not there yet, of the program of the package, or of another one.</summary>
     private enum EntryState
