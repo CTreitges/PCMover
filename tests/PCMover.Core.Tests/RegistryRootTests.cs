@@ -75,6 +75,7 @@ public sealed class RegistryRootTests : IDisposable
     [Theory]
     [InlineData("VLC media player", @"HKLM\Software\VideoLAN\VLC", @"HKLM\Software\VideoLAN\VLC\Settings")]
     [InlineData("Notepad++ (64-bit x64)", @"HKLM\Software\Notepad++", @"HKLM\Software\Notepad++\a\b\c")]
+    [InlineData("7-Zip 24.08 (x64)", @"HKCU\Software\7-Zip", @"HKCU\Software\7-Zip\FM\Columns")]
     [InlineData("PuTTY release 0.83 (64-bit)", @"HKCU\Software\SimonTatham\PuTTY", @"HKCU\Software\SimonTatham\PuTTY\Sessions\Home")]
     [InlineData("WinMerge 2.16.44.0 x64", @"HKLM\Software\WOW6432Node\Thingamahoochie\WinMerge", @"HKLM\Software\WOW6432Node\Thingamahoochie\WinMerge\Locale")]
     [InlineData("Mozilla Firefox (x64 de)", @"HKLM\Software\Mozilla", @"HKLM\Software\Mozilla\Mozilla Firefox\140.0 (x64 de)\Main")]
@@ -92,6 +93,9 @@ public sealed class RegistryRootTests : IDisposable
 
     [Theory]
     [InlineData("Foo 1.2", "Foo 1.3", true)]
+    [InlineData("7-Zip 24.08 (x64)", "7-Zip 23.01 (x64)", true)]
+    [InlineData("7-Zip 24.08 (x64)", "Zip 3.0", false)]
+    [InlineData("12.0 Foo", "13.0 Foo", true)]
     [InlineData("Mozilla Firefox (x64 de)", "Mozilla Firefox (x64 en-US)", true)]
     [InlineData("Microsoft 365 - de-de", "Microsoft 365 - de-de", true)]
     [InlineData("Go", "Go", true)]

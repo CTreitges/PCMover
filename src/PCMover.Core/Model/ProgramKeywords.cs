@@ -35,21 +35,21 @@ public sealed partial class ProgramKeywords
             return new ProgramKeywords([], []);
         }
         var words = new List<string>();
-        if (cleaned.Length >= 3)
+        if (IsName(cleaned))
         {
             words.Add(cleaned);
         }
         var first = cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (first is { Length: >= 3 } && !Generic.Contains(first) && !words.Contains(first, StringComparer.OrdinalIgnoreCase))
+        if (first is not null && IsName(first) && !Generic.Contains(first) && !words.Contains(first, StringComparer.OrdinalIgnoreCase))
         {
             words.Add(first);
         }
         var noSpaces = cleaned.Replace(" ", "");
-        if (noSpaces.Length >= 3 && !words.Contains(noSpaces, StringComparer.OrdinalIgnoreCase))
+        if (IsName(noSpaces) && !words.Contains(noSpaces, StringComparer.OrdinalIgnoreCase))
         {
             words.Add(noSpaces);
         }
-        var fullNames = new[] { cleaned, noSpaces }.Where(n => n.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var fullNames = new[] { cleaned, noSpaces }.Where(IsName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return new ProgramKeywords(words, fullNames);
     }
 
@@ -64,16 +64,27 @@ public sealed partial class ProgramKeywords
             || Matches(stem);
     }
 
+    /// <summary>
+    /// Long enough and more than a version: other programs keep folders and keys named "2024" or "2024a", so such a word
+    /// must not claim them.
+    /// </summary>
+    private static bool IsName(string text) =>
+        text.Length >= 3 && !(char.IsDigit(text[0]) && !VersionLike().Replace(text, "").Any(char.IsLetter));
+
     private static string Cleanup(string name)
     {
         var text = Brackets().Replace(name, " ");
-        text = VersionLike().Replace(text, " ");
+        text = VersionLike().Replace(text, " ", -1, LeadingNumber().Match(text).Length);
         text = ArchWords().Replace(text, " ");
         return Spaces().Replace(text, " ").Trim(' ', '-', '_', '.');
     }
 
     [GeneratedRegex(@"\([^)]*\)|\[[^\]]*\]")]
     private static partial Regex Brackets();
+
+    // A whole number at the start belongs to the name ("7-Zip", "4K Video Downloader"), a version with a dot does not.
+    [GeneratedRegex(@"^\s*[0-9]+(?!\.?\d)")]
+    private static partial Regex LeadingNumber();
 
     [GeneratedRegex(@"(?<![\p{L}+])v?\d+(\.\d+)*[a-z]?(?![\p{L}])", RegexOptions.IgnoreCase)]
     private static partial Regex VersionLike();
