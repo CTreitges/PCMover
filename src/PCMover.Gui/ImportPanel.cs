@@ -7,6 +7,7 @@ using PCMover.Core.Model;
 using PCMover.Core.Packaging;
 using PCMover.Core.Presentation;
 using PCMover.Core.Progress;
+using PCMover.Core.Safety;
 using PCMover.Windows;
 
 namespace PCMover.Gui;
@@ -393,7 +394,7 @@ internal sealed class ImportPanel : UserControl
             // Whatever is wrong with one package, the others stay in the list.
             catch (Exception ex)
             {
-                return new PackageRow { Found = found, Error = ex.Message };
+                return new PackageRow { Found = found, Error = ReportText.OneLine(ex.Message) };
             }
         }
     }

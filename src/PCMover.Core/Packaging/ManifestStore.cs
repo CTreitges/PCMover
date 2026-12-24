@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using PCMover.Core.Model;
+using PCMover.Core.Safety;
 
 namespace PCMover.Core.Packaging;
 
@@ -54,7 +55,7 @@ public static class ManifestStore
         // InvalidOperationException: text that is no valid Unicode; ArgumentException: the same field twice.
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
-            throw new InvalidDataException($"{ManifestFileName} ist beschädigt: {ex.Message}");
+            throw new InvalidDataException($"{ManifestFileName} ist beschädigt: {ReportText.OneLine(ex.Message)}");
         }
     }
 
@@ -80,6 +81,11 @@ public static class ManifestStore
         }
         var manifest = obj.Deserialize<PackageManifest>(StrictOptions)
             ?? throw new InvalidDataException($"{ManifestFileName} ist leer");
+        // The export leaves such characters out (ProgramScanner). The name starts lines of the report and the log.
+        if (ReportText.HasHidden(manifest.ProgramName))
+        {
+            throw new InvalidDataException($"{ManifestFileName} ist beschädigt: unsichtbare Zeichen im Programmnamen");
+        }
         if (!manifest.Complete)
         {
             throw new IncompletePackageException(manifest.ProgramName);

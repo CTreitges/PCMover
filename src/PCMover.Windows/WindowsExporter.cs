@@ -46,6 +46,12 @@ public sealed class WindowsExporter
         };
         var sources = new List<SourceItem>();
 
+        if (install is not null && WindowsRoots.InstallFolderProblem(install) is not null)
+        {
+            // The import would refuse the whole package because of this folder (OneDrive below AppData\Local\Microsoft,
+            // PowerShell in ProgramData\Package Cache). Without it winget installs the program again.
+            install = null;
+        }
         if (install is not null)
         {
             var (root, relative, _) = WindowsRoots.Split(install);
@@ -97,7 +103,7 @@ public sealed class WindowsExporter
         return new ExportPlan { Manifest = manifest, Sources = sources, Registry = registry, TaskXml = taskXml };
     }
 
-    /// <param name="appData">AppData: also look one level deeper (vendor\program), but not into the folders many programs share.</param>
+    /// <param name="appData">AppData: also look one level deeper (vendor\program), but not into the folders many programs share. Otherwise Documents.</param>
     internal static IEnumerable<string> MatchingFolders(string root, ProgramKeywords keywords, bool appData)
     {
         if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
@@ -108,7 +114,7 @@ public sealed class WindowsExporter
         foreach (var child in Directory.EnumerateDirectories(root, "*", options))
         {
             var name = Path.GetFileName(child);
-            if (appData && PackageRules.IsSharedAppDataFolder(name))
+            if (appData ? PackageRules.IsSharedAppDataFolder(name) : PackageRules.IsWindowsDocumentsFolder(name))
             {
                 continue;
             }

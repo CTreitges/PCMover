@@ -206,6 +206,54 @@ public sealed class FolderLinkTests : IDisposable
         Assert.Contains(log, l => l.Contains($" BLOCKED {root}\\{targetPath}", StringComparison.Ordinal));
     }
 
+    // The user moved Documents, AppData and the desktop to folders right below C:\. There a program folder on the system
+    // drive would reach what the rules for these places lock (profile of PowerShell, XLSTART, autostart).
+    [Theory]
+    [InlineData(@"Daten\Dokumente\WindowsPowerShell", false)]
+    [InlineData(@"Daten\Roaming\Microsoft\Excel\XLSTART", false)]
+    [InlineData(@"Daten\Schreibtisch", false)]
+    [InlineData("Daten", false)]
+    // The same behind a junction: Windows names a folder in the profile, the files lie elsewhere.
+    [InlineData(@"Verlegt\Local\Foo", false)]
+    [InlineData(@"Daten\Programme\Foo", true)]
+    [InlineData(@"Datenbank", true)]
+    public void InstallFolderOnTheSystemDriveIsNoFolderOfTheUser(string installFolder, bool allowed)
+    {
+        MakeFolderLink(OnDrive(@"Users\me\LocalLink"), OnDrive(@"Verlegt\Local"));
+        string Moved(KnownRoot root) => root switch
+        {
+            KnownRoot.Documents => OnDrive(@"Daten\Dokumente"),
+            KnownRoot.RoamingAppData => OnDrive(@"Daten\Roaming"),
+            KnownRoot.Desktop => OnDrive(@"Daten\Schreibtisch"),
+            KnownRoot.LocalAppData => OnDrive(@"Users\me\LocalLink"),
+            // A redirected folder Windows cannot reach has no path.
+            KnownRoot.LocalLowAppData => "",
+            _ => Root(root),
+        };
+
+        var problem = PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = installFolder }, Moved);
+
+        Assert.True((problem is null) == allowed, problem ?? "allowed");
+    }
+
+    // Windows has such links itself: Documents\Eigene Bilder leads to Pictures. A package can be named like one.
+    [Theory]
+    [InlineData("Eigene Bilder", "Eigene Bilder", @"Eigene Bilder\Urlaub\a.jpg")]
+    [InlineData("Test App", @"TestApp\Bilder", @"TestApp\Bilder\a.jpg")]
+    public async Task DocumentBehindAFolderLinkIsLeftOutAndReported(string program, string link, string targetPath)
+    {
+        _manifest.ProgramName = program;
+        MakeFolderLink(Path.Combine([Root(KnownRoot.Documents), .. link.Split('\\')]), OnDrive(@"Users\me\Pictures"));
+        AddFile(KnownRoot.Documents, targetPath, FileKind.Document);
+
+        var (report, log) = await CheckAndImport();
+
+        Assert.Empty(Written());
+        Assert.True(report.Ok, string.Join("; ", report.Errors));
+        Assert.Contains("Ordner-Verknüpfung", Assert.Single(report.BlockedFiles), StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains($@" BLOCKED Documents\{targetPath}", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(KnownRoot.RoamingAppData, "TestApp", @"TestApp\config.xml", FileKind.Settings)]
     [InlineData(KnownRoot.LocalAppData, "TestApp", @"TestApp\cache\a.dat", FileKind.Settings)]

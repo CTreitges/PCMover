@@ -88,12 +88,98 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.Documents, "Foo")]
     [InlineData(KnownRoot.SystemDrive, "ProgramData")]
     [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
+    // Folders many programs share: Windows and Office start files from some of them, and winget.exe is looked up there.
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WindowsApps")]
+    [InlineData(KnownRoot.LocalAppData, "microsoft/OneDrive")]
+    [InlineData(KnownRoot.LocalAppData, "Microsoft")]
+    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\Excel\XLSTART")]
+    [InlineData(KnownRoot.LocalAppData, @"Packages\Some.App_8wekyb3d8bbwe")]
+    [InlineData(KnownRoot.LocalAppData, @"Temp\Foo")]
+    [InlineData(KnownRoot.LocalAppData, "Programs")]
+    // Portable programs of winget have a folder each; the folder around them and the links next to it do not count.
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Links")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\PackagesX\Foo")]
+    [InlineData(KnownRoot.RoamingAppData, @"Microsoft\WinGet\Packages\Foo")]
     public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
         Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
+
+    [Theory]
+    [InlineData(KnownRoot.LocalAppData, @"Programs\Microsoft VS Code")]
+    [InlineData(KnownRoot.LocalAppData, "Discord")]
+    [InlineData(KnownRoot.LocalAppData, @"Perplexity\Comet\Application")]
+    [InlineData(KnownRoot.LocalAppData, "MicrosoftTools")]
+    [InlineData(KnownRoot.RoamingAppData, "Spotify")]
+    [InlineData(KnownRoot.LocalAppData, @"Microsoft\WinGet\Packages\Gitleaks.Gitleaks_Microsoft.Winget.Source_8wekyb3d8bbwe")]
+    [InlineData(KnownRoot.ProgramFiles, @"Microsoft\Edge")]
+    public void InstallFoldersOfRealProgramsAreAllowed(KnownRoot root, string relative) =>
+        Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
     [Fact]
     public void OwnFolderOnSystemDriveIsAllowed() =>
         Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }, EmptyPc.Resolve));
+
+    private static void AssertOneLine(string text) =>
+        Assert.DoesNotContain(text, c => char.IsControl(c) || c is '\u2028' or '\u2029' or '\u202E' or '\u200E');
+
+    // Whatever text of a package gets into the results of the check, the log or an error message.
+    [Fact]
+    public async Task TextOfThePackageStaysOnOneLine()
+    {
+        const string odd = "a\r\nb\u202Ec\u2028d";
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var manifest = ManifestStore.Load(package);
+        manifest.Files[0].Root = KnownRoot.Documents;
+        manifest.Files[0].Kind = FileKind.Document;
+        manifest.Files[0].TargetPath = "Foo\u202E\u2028\\a.txt";
+        manifest.WingetId = odd;
+        manifest.ScheduledTasks.Add(new TaskEntry { Name = "x", TaskPath = @"\Foo" + odd, XmlFile = "a.xml" });
+
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
+
+        Assert.True(report.Errors.Count >= 2);
+        Assert.All(report.Errors, AssertOneLine);
+        AssertOneLine(Assert.Single(report.BlockedFiles));
+        Assert.NotNull(PackageRules.CheckTaskPlace(new TaskEntry { Name = "x", TaskPath = "\\Foo\u202E\\" }));
+
+        using var log = new OperationLog(null);
+        log.Write(LogEvent.Blocked, odd, odd);
+        AssertOneLine(Assert.Single(log.Lines));
+
+        var results = await new JobQueue<int>(1).RunAsync([new JobItem<int>("x", 1, 0)], (_, _) => throw new IOException(odd), null, CancellationToken.None);
+        Assert.Equal("a??b?c?d", results[0].Error);
+    }
+
+    [Fact]
+    public void AnUninstallEntryWithAHiddenCharacterStillBelongsToItsProgram()
+    {
+        // Some programs carry a mark for the reading direction in their name; the export leaves it out of the program name.
+        const string key = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo";
+        var dump = new RegistryDump { Keys = [new RegistryKeyDump { Path = key, Values = [new RegistryValueDump { Name = "DisplayName", Kind = "String", Data = "Foo\u200E" }] }] };
+
+        Assert.True(PackageRules.RootBelongsToProgram(key, new PackageManifest { ProgramName = "Foo" }, [dump], []));
+    }
+
+    // The name stands in the report. A line break or a character that turns the text around could fake a line there.
+    [Theory]
+    [InlineData("Foo\r\n    Hinweis: alles in Ordnung")]
+    [InlineData("Foo\u202Egnudlem")]
+    [InlineData("Foo\u2028Hinweis")]
+    public async Task NamesWithHiddenCharactersAreRejected(string name)
+    {
+        var (_, plan) = MakeProgram();
+        plan.Manifest.Services[0].Name = name;
+        var package = await Export(plan, Dir("pkg"));
+
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
+
+        var error = Assert.Single(report.Errors);
+        Assert.StartsWith("Dienst „Foo", error, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, error, StringComparison.Ordinal);
+        Assert.NotNull(PackageRules.CheckTaskPlace(new TaskEntry { Name = name, TaskPath = "\\" }));
+        Assert.Null(PackageRules.CheckTaskPlace(new TaskEntry { Name = "Größe prüfen (täglich) 更新", TaskPath = "\\" }));
+    }
 
     [Fact]
     public async Task ServiceRunningASystemToolIsExternal()
@@ -313,6 +399,10 @@ public sealed class PackageTests : IDisposable
     [InlineData(""" "files": [ { "targetPath": "x\ud800" } ] """)]
     [InlineData(""" "programName": null """)]
     [InlineData(""" "programName": "x\ud800" """)]
+    // The name starts a line of the report, so a line break in it could fake the next one.
+    [InlineData(""" "programName": "Foo: installiert\r\n    Hinweis: alles in Ordnung" """)]
+    [InlineData(""" "programName": "Foo\u202egnudlem" """)]
+    [InlineData(""" "metaFileHashes": { "a\u2028b": 1 } """)]
     [InlineData(""" "installRelativePath": "x\ud800\\Foo" """)]
     [InlineData(""" "registryFiles": null """)]
     [InlineData(""" "registryFiles": [ null ] """)]
@@ -331,8 +421,11 @@ public sealed class PackageTests : IDisposable
         var package = Dir("damaged");
         File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": 3, "complete": true, {{fields}} }""");
 
-        Assert.Contains("beschädigt", Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message, StringComparison.Ordinal);
-        Assert.Single(PackageFinder.Find(package));
+        var message = Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message;
+        Assert.Contains("beschädigt", message, StringComparison.Ordinal);
+        AssertOneLine(message);
+        // This name is shown before the package is loaded.
+        AssertOneLine(Assert.Single(PackageFinder.Find(package)).Name);
     }
 
     [Theory]

@@ -32,6 +32,18 @@ public static class PortabilityRater
             red.Add("kein Installationsordner gefunden und keine winget-ID: nichts zum Übertragen");
         }
 
+        if (program.InstallFolderProblem is { } problem)
+        {
+            if (hasWinget)
+            {
+                yellow.Add($"{problem} und wird nicht kopiert: winget installiert das Programm auf dem Ziel-PC neu");
+            }
+            else
+            {
+                red.Add($"{problem} und wird nicht kopiert: ohne winget-ID bitte auf dem Ziel-PC neu installieren");
+            }
+        }
+
         if (!hasWinget && program.InstallLocationExists)
         {
             yellow.Add("keine winget-ID: Programmordner wird kopiert; fehlende Laufzeitbibliotheken sind möglich");

@@ -51,7 +51,7 @@ Registry-Werte und PATH-Einträge des Ziel-PCs, die das Paket nicht nennt, bleib
 |---|---|---|
 | Grün | portierbar | Programm mit winget-ID |
 | Gelb | portierbar mit Hinweis | keine winget-ID (Datei-Klon), Ordner außerhalb von „Programme“, Windows-Dienst (Import braucht Admin), sehr groß |
-| Rot | nicht portierbar, wird nicht exportiert | Treiber und Kernel-Dienste, Windows-Komponenten, Microsoft-Store-Apps, weder Ordner noch winget-ID |
+| Rot | nicht portierbar, wird nicht exportiert | Treiber und Kernel-Dienste, Windows-Komponenten, Microsoft-Store-Apps, weder Ordner noch winget-ID, Ordner, den der Import ablehnt (`ProgramData`, Benutzerordner, `AppData\…\Microsoft`), ohne winget-ID |
 
 Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch rote Laufzeit- und Systempakete ein.
 
@@ -69,7 +69,11 @@ Registry nur unterhalb des Programms. Ein Installationsordner direkt auf `C:\` d
 Ordner-Verknüpfung (Junction) führen, sonst wird das Paket abgelehnt: Auf deutschem Windows ist `C:\Programme` nur
 ein zweiter Name für `C:\Program Files`. Dateien hinter einer Junction innerhalb dieses Ordners und Verknüpfungen
 hinter einer Junction in Startmenü oder Desktop werden ausgelassen und im Bericht als gesperrt genannt. Eigene
-Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Gesperrt ist ein oberster Ordner unter
+Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Unter AppData sind `Microsoft`, `Packages` und
+`Temp` keine Installationsordner, weil Windows und Office von dort selbst Dateien starten; erlaubt bleiben
+`Local\Programs\<Name>` und die portablen Programme von winget (`Local\Microsoft\WinGet\Packages\<Name>`). Hast du
+Dokumente, Desktop oder AppData an einen Ort direkt unter `C:\` verlegt, ist auch dieser kein Installationsordner. Ein
+Programm in einem Ordner, den der Import ablehnt, kommt ohne Programmordner ins Paket, und winget installiert es neu. Gesperrt ist ein oberster Ordner unter
 AppData, der nach AppData zurückführt (deutsches Windows: `AppData\Local\Anwendungsdaten`). Schlüssel wie `…\Run`,
 `Winlogon` oder Image File Execution Options werden gesperrt und im Bericht genannt. Dasselbe gilt für Bereiche,
 über die andere Programme Dateien laden, egal wie das Paket heißt: `Khronos` (Vulkan, OpenCL, OpenXR), `ODBC`,
@@ -78,7 +82,8 @@ die Erweiterungen der Browser. Hat der Ziel-PC unter derselben Kennung schon ein
 (oder einen ohne Namen) in der Liste der installierten Apps, bleibt er unverändert; vorhandene Befehle zum
 Deinstallieren ersetzt der Import nie. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht
 ins Startmenü; in Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`), und nur dorthin.
-Dokumente kommen nur in den Dokumente-Ordner. Eine andere Datei mit einem solchen Ziel wird ausgelassen und im
+Dokumente kommen nur in den Ordner des Programms unter „Dokumente“, nie in `WindowsPowerShell` (dort liegt das
+Profil, das PowerShell bei jedem Start ausführt) und nicht über eine Junction. Eine andere Datei mit einem solchen Ziel wird ausgelassen und im
 Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den Autostart-Ordner. Nennt ein Paket
 dasselbe Ziel zweimal, wird es abgelehnt.
 v2-Pakete werden mit dem Hinweis „mit PCMover v2 erstellt … Bitte mit PCMover v3 neu exportieren“
@@ -90,7 +95,10 @@ deshalb so vertrauenswürdig wie der Ort, an dem es liegt: Importiere nur Pakete
 bewahre sie dort auf, wo sonst niemand schreiben kann (kein gemeinsamer Netz- oder Cloud-Ordner, kein Ordner direkt
 unter `C:\`). Ein Import legt Programmdateien, Verknüpfungen, Dienste und Aufgaben an; Dienste laufen mit
 dem Konto aus dem Paket, oft mit Systemrechten. Lief ein Dienst unter einem Benutzerkonto, legt der Import ihn nicht an
-und nennt ihn im Bericht: Das Passwort steht nicht im Paket. Eine Aufgabe eines Benutzers läuft danach als
+und nennt ihn im Bericht: Das Passwort steht nicht im Paket. Liegt das Programm im Benutzerprofil, legt er weder
+Dienste noch Aufgaben mit Systemkonto an und nennt sie im Bericht: Die Datei ließe sich dort ohne Administratorrechte
+austauschen. Bei einem Ordner direkt unter `C:\` legt er sie an und schreibt in den Bericht, dass dort meist jeder
+Benutzer Dateien ändern kann. Eine Aufgabe eines Benutzers läuft danach als
 importierender Benutzer. Läuft sie als Systemkonto, für eine Gruppe oder mit höchsten Rechten, steht das im Bericht,
 ebenso ein anderes Konto, das wegfällt.
 Wer die Aufgabe ändern darf, übernimmt der Import nie aus dem Paket.
