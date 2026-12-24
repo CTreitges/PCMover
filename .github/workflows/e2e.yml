@@ -24,8 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
       - run: dotnet test tests/PCMover.Core.Tests --nologo
@@ -34,8 +34,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
       - name: Build and unit tests on Windows
@@ -49,19 +49,19 @@ jobs:
           dotnet publish src/PCMover.Gui @common -o out/gui
           dotnet publish tests/PCMover.UiDriver -c Release -r win-x64 --self-contained true -o out/uidriver
           Get-ChildItem out/cli, out/testapp, out/gui -Recurse -File | ForEach-Object { "{0,10:N0}  {1}" -f $_.Length, $_.FullName }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cli
           path: out/cli
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: testapp
           path: out/testapp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gui
           path: out/gui
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: uidriver
           path: out/uidriver
@@ -71,12 +71,12 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cli
           path: ${{ runner.temp }}/cli
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: testapp
           path: ${{ runner.temp }}/testapp
@@ -86,18 +86,18 @@ jobs:
       - name: Traffic light and export (parallel vs. serial)
         shell: pwsh
         run: tests/e2e/export.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -OutDir "${{ runner.temp }}/pkgs"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages
           include-hidden-files: true
           path: |
             ${{ runner.temp }}/pkgs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages-extra
           include-hidden-files: true
           path: ${{ runner.temp }}/pkgs-extra
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: export-logs
@@ -110,23 +110,23 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cli
           path: ${{ runner.temp }}/cli
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages
           path: ${{ runner.temp }}/pkgs
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: packages-extra
           path: ${{ runner.temp }}/pkgs-extra
       - name: Import on a fresh VM and check the programs
         shell: pwsh
         run: tests/e2e/import.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -Packages "${{ runner.temp }}/pkgs" -ExtraPackages "${{ runner.temp }}/pkgs-extra" -Work "${{ runner.temp }}/work"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: import-logs
@@ -138,20 +138,20 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: cli
           path: ${{ runner.temp }}/cli
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: testapp
           path: ${{ runner.temp }}/testapp
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: gui
           path: ${{ runner.temp }}/gui
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: uidriver
           path: ${{ runner.temp }}/uidriver
@@ -169,7 +169,7 @@ jobs:
       - name: GUI export, cancel, import with conflict dialog, close during import (UI Automation)
         shell: pwsh
         run: tests/e2e/ui.ps1 -Cli "${{ runner.temp }}/cli/pcmover-cli.exe" -Gui "${{ runner.temp }}/gui/PCMover.exe" -Driver "${{ runner.temp }}/uidriver/pcmover-uidriver.exe" -Screens "${{ runner.temp }}/screens"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: ui-screenshots
@@ -181,7 +181,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: gui
           path: release
@@ -191,7 +191,7 @@ jobs:
           sha256sum PCMover.exe > PCMover.exe.sha256
           cat PCMover.exe.sha256
           ls -l
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release
           path: |

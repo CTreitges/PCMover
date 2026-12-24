@@ -139,7 +139,7 @@ internal static class Ui
     {
         if (Directory.Exists(folder))
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe") { ArgumentList = { folder } });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(PCMover.Windows.SystemTools.Explorer) { ArgumentList = { folder } });
         }
     }
 }
