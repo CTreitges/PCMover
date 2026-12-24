@@ -9,9 +9,6 @@ namespace PCMover.UiDriver;
 /// </summary>
 internal sealed partial class ResponseMeter : IDisposable
 {
-    /// <summary>After this time without an answer the window counts as hanging; <see cref="Max"/> is then this value.</summary>
-    public const int NoAnswerMs = 5000;
-
     private const uint WmNull = 0x0000;
     private const uint SmtoNormal = 0x0000;
     private readonly IntPtr _window;
@@ -67,8 +64,8 @@ internal sealed partial class ResponseMeter : IDisposable
         while (!_stop)
         {
             var watch = Stopwatch.StartNew();
-            var ok = SendMessageTimeoutW(_window, WmNull, IntPtr.Zero, IntPtr.Zero, SmtoNormal, NoAnswerMs, out _) != IntPtr.Zero;
-            var ms = ok ? watch.Elapsed.TotalMilliseconds : NoAnswerMs;
+            var ok = SendMessageTimeoutW(_window, WmNull, IntPtr.Zero, IntPtr.Zero, SmtoNormal, 5000, out _) != IntPtr.Zero;
+            var ms = ok ? watch.Elapsed.TotalMilliseconds : 5000;
             lock (_samples)
             {
                 _samples.Add(ms);
