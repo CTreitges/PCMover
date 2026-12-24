@@ -61,11 +61,14 @@ internal sealed partial class ResponseMeter : IDisposable
 
     private void Loop()
     {
+        // Several questions in a row without an answer are one standstill.
+        var silent = 0.0;
         while (!_stop)
         {
             var watch = Stopwatch.StartNew();
             var ok = SendMessageTimeoutW(_window, WmNull, IntPtr.Zero, IntPtr.Zero, SmtoNormal, 5000, out _) != IntPtr.Zero;
-            var ms = ok ? watch.Elapsed.TotalMilliseconds : 5000;
+            var ms = silent + watch.Elapsed.TotalMilliseconds;
+            silent = ok ? 0 : ms;
             lock (_samples)
             {
                 _samples.Add(ms);

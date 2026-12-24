@@ -17,6 +17,12 @@ internal static partial class Program
 {
     private const double LimitMs = 250;
 
+    /// <summary>
+    /// A window that does not answer for this long during the import hangs. The known standstill of a few seconds around
+    /// the closing of a dialog (up to about 8 s) and one time-out of UI Automation (20 s) stay below.
+    /// </summary>
+    private const double HangMs = 30_000;
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -149,31 +155,43 @@ internal static partial class Program
         GuiHandle.WaitUntil(() => PackagesLoaded().IsMatch(gui.Text("LblImportStatus")), 180, "Pakete geladen");
         Console.WriteLine($"Pakete: {gui.Text("LblImportStatus")}");
         gui.Screenshot("04-import-pakete.png", gui.Window);
+        using var meter = new ResponseMeter(gui.Handle);
         gui.Click("BtnImport");
 
-        var dialogs = 0;
+        var dialogs = new HashSet<IntPtr>();
         var options = 0;
         var watch = Stopwatch.StartNew();
-        while (!gui.Text("TotalText").StartsWith("Import beendet", StringComparison.Ordinal))
+        while (!SafeName(gui, "TotalText").StartsWith("Import beendet", StringComparison.Ordinal))
         {
             if (watch.Elapsed > TimeSpan.FromMinutes(15))
             {
                 throw new TimeoutException("Import endet nicht");
             }
-            var dialog = gui.Dialog("ConflictDialog");
-            if (dialog is not null)
+            if (gui.HasExited)
             {
-                var buttons = new[] { "BtnSkip", "BtnSettings", "BtnReplace" }
-                    .Select(id => dialog.FindFirstDescendant(cf => cf.ByAutomationId(id)))
-                    .ToList();
-                if (dialogs == 0)
+                throw new InvalidOperationException("PCMover hat sich während des Imports beendet");
+            }
+            if (SafeDialog(gui) is { } dialog)
+            {
+                // A dialog can close while UI Automation still asks it something. The call then runs into its time-out
+                // although the answer has arrived (runs of 2026-12-09 and 2026-12-24), so the next round looks again.
+                // Counted by window, so a dialog that is asked twice is still one.
+                try
                 {
-                    options = buttons.Count(b => b is not null);
-                    gui.Screenshot("05-konflikt-dialog.png");
-                    Console.WriteLine($"Dialog: {dialog.FindFirstDescendant(cf => cf.ByAutomationId("ConflictQuestion"))?.Name}");
+                    dialogs.Add(dialog.Properties.NativeWindowHandle.Value);
+                    if (options == 0)
+                    {
+                        options = new[] { "BtnSkip", "BtnSettings", "BtnReplace" }.Count(id => dialog.FindFirstDescendant(cf => cf.ByAutomationId(id)) is not null);
+                        gui.Screenshot("05-konflikt-dialog.png");
+                        Console.WriteLine($"Dialog: {dialog.FindFirstDescendant(cf => cf.ByAutomationId("ConflictQuestion"))?.Name}");
+                    }
                 }
-                dialogs++;
-                buttons[1]!.AsButton().Invoke();
+                catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
+                {
+                    Console.WriteLine($"Dialog antwortet nicht mehr nach {watch.Elapsed.TotalSeconds:F1} s: {ex.Message}");
+                    continue;
+                }
+                SafeInvoke(dialog, "BtnSettings");
                 Thread.Sleep(300);
                 continue;
             }
@@ -183,7 +201,9 @@ internal static partial class Program
             }
             Thread.Sleep(200);
         }
-        var report = gui.Value("TxtReport");
+        meter.Stop();
+        var report = "";
+        GuiHandle.WaitUntil(() => (report = gui.Value("TxtReport")).Length > 0, 60, "Bericht des Imports");
         gui.Screenshot("06-import-bericht.png", gui.Window);
         Console.WriteLine("Bericht:");
         Console.WriteLine(report);
@@ -193,8 +213,11 @@ internal static partial class Program
             .ToList();
         var settingsOnly = expected.Count(name => report.Contains($"{name}: nur Einstellungen", StringComparison.Ordinal));
         Console.WriteLine($"KONFLIKT-CHECK: Dialog {options} Optionen, Backup {(backups.Count > 0 ? "ja" : "nein")}, " +
-            $"Dialoge {dialogs}, nur Einstellungen {settingsOnly}/{expected.Count}, Sicherungen mit Inhalt {backups.Count}");
-        return options == 3 && backups.Count > 0 && dialogs == expected.Count && settingsOnly == expected.Count;
+            $"Dialoge {dialogs.Count}, nur Einstellungen {settingsOnly}/{expected.Count}, Sicherungen mit Inhalt {backups.Count}, " +
+            $"Fensternachricht max {meter.Max:F0} ms ({meter.Count} Messungen, Grenze {HangMs:F0} ms)");
+        // The window stands still for seconds around the closing of a dialog while UI Automation is asking (3.7 s in a good
+        // run of 2026-12-24); the reason is not known yet, so the time is shown and only a real hang is an error.
+        return options == 3 && backups.Count > 0 && dialogs.Count == expected.Count && settingsOnly == expected.Count && meter.Max < HangMs;
     }
 
     /// <summary>
@@ -211,10 +234,11 @@ internal static partial class Program
         var known = ReportFiles(logs);
         gui.Click("BtnImport");
         Window? first = null;
-        GuiHandle.WaitUntil(() => (first = SafeDialog(gui)) is not null, 120, "erster Konfliktdialog im zweiten Import");
-        var firstHandle = first!.Properties.NativeWindowHandle.ValueOrDefault;
-        SafeInvoke(first, "BtnSettings");
-        GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.ValueOrDefault != firstHandle,
+        var firstHandle = IntPtr.Zero;
+        GuiHandle.WaitUntil(() => (first = SafeDialog(gui)) is not null && (firstHandle = first.Properties.NativeWindowHandle.Value) != IntPtr.Zero,
+            120, "erster Konfliktdialog im zweiten Import");
+        SafeInvoke(first!, "BtnSettings");
+        GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.Value is var handle && handle != IntPtr.Zero && handle != firstHandle,
             60, "zweiter Konfliktdialog, während das erste Programm schreibt");
         gui.Screenshot("07-schliessen-waehrend-dialog.png");
 
@@ -271,7 +295,7 @@ internal static partial class Program
         {
             return gui.TryFind(automationId)?.Name ?? "-";
         }
-        catch (Exception ex) when (ex is COMException or FlaUIException)
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return "?";
         }
@@ -287,7 +311,7 @@ internal static partial class Program
         {
             return gui.HasExited ? null : gui.Dialog("ConflictDialog");
         }
-        catch (Exception ex) when (ex is COMException or TimeoutException or InvalidOperationException or FlaUIException)
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return null;
         }
@@ -299,9 +323,10 @@ internal static partial class Program
         {
             dialog.FindFirstDescendant(cf => cf.ByAutomationId(buttonId))?.AsButton().Invoke();
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or FlaUIException)
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
-            // The dialog closed in the meantime.
+            // The dialog closed in the meantime, or the answer is on its way: the caller looks again.
+            Console.WriteLine($"Knopf {buttonId} ohne Antwort: {ex.Message}");
         }
     }
 
@@ -311,7 +336,7 @@ internal static partial class Program
         {
             return gui.MessageBoxText();
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException)
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return null;
         }
