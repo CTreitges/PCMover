@@ -19,6 +19,7 @@ public sealed class FolderLinkTests : IDisposable
 
     private readonly DirectoryInfo _work = Directory.CreateTempSubdirectory("pcmover-test-");
     private readonly PackageManifest _manifest = new() { ProgramName = "Test App" };
+    private readonly List<string> _links = [];
 
     public FolderLinkTests()
     {
@@ -32,6 +33,11 @@ public sealed class FolderLinkTests : IDisposable
     {
         try
         {
+            if (OperatingSystem.IsWindows())
+            {
+                // The links first, each by itself: the recursive delete would unmount a junction, which only an admin may do.
+                _links.ForEach(Directory.Delete);
+            }
             // Removes a link itself, never what it points to.
             _work.Delete(recursive: true);
         }
@@ -58,7 +64,7 @@ public sealed class FolderLinkTests : IDisposable
     });
 
     /// <summary>A junction as Windows sets them up; unlike a symbolic link it needs no admin rights.</summary>
-    private static void MakeFolderLink(string link, string target)
+    private void MakeFolderLink(string link, string target)
     {
         Directory.CreateDirectory(target);
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
@@ -73,6 +79,7 @@ public sealed class FolderLinkTests : IDisposable
             Directory.CreateSymbolicLink(link, target);
         }
         Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint), $"no folder link: {link}");
+        _links.Add(link);
     }
 
     private void AddFile(KnownRoot root, string targetPath, FileKind kind)

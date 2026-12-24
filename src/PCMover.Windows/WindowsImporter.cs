@@ -217,7 +217,7 @@ public static class WindowsImporter
 
     /// <summary>Admin is needed for machine folders, machine registry, services, tasks and the system PATH.</summary>
     internal static bool NeedsAdmin(PackageManifest manifest, ConflictChoice choice, IEnumerable<RegistryDump> dumps) =>
-        AdminNeeds.Parts(manifest, choice, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
+        AdminNeeds.Parts(manifest, choice, WindowsRoots.Resolve, dumps.SelectMany(d => d.Keys).Select(k => k.Path)).Count > 0;
 
     internal static void AddPathEntries(PackageManifest manifest, string installDirectory, string backupDirectory, bool isAdmin, OperationLog log, List<string> notes)
     {
@@ -286,7 +286,7 @@ public static class WindowsImporter
             }
             var exe = PathGuard.Resolve(installDirectory, service.ExecutableRelativeToInstall);
             var binPath = $"\"{exe}\"{(string.IsNullOrWhiteSpace(service.Arguments) ? "" : " " + service.Arguments)}";
-            var create = await ProcessRunner.RunAsync("sc.exe",
+            var create = await ProcessRunner.RunAsync(SystemTools.ServiceControl,
                 ["create", service.Name, "binPath=", binPath, "start=", service.StartMode, "DisplayName=", service.DisplayName ?? service.Name],
                 token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             if (create.ExitCode != 0)
@@ -298,7 +298,7 @@ public static class WindowsImporter
             log.Write(LogEvent.Copied, $"Dienst {service.Name}", $"Start {service.StartMode}");
             if (service.StartMode == "auto")
             {
-                var start = await ProcessRunner.RunAsync("sc.exe", ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                var start = await ProcessRunner.RunAsync(SystemTools.ServiceControl, ["start", service.Name], token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
                 if (start.ExitCode != 0)
                 {
                     notes.Add($"Dienst {service.Name} angelegt, Start fehlgeschlagen (sc {start.ExitCode}); nach Neustart erneut prüfen");
@@ -326,29 +326,21 @@ public static class WindowsImporter
             }
             var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles)
                 ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
-            var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
-            await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
-            try
+            using var file = HeldFile.Create(Path.GetTempPath(), xml);
+            List<string> arguments = ["/create", "/tn", task.TaskPath.TrimEnd('\\') + "\\" + task.Name, "/xml", file.Path];
+            if (choice == ConflictChoice.Replace)
             {
-                List<string> arguments = ["/create", "/tn", task.TaskPath.TrimEnd('\\') + "\\" + task.Name, "/xml", temp];
-                if (choice == ConflictChoice.Replace)
-                {
-                    arguments.Add("/f");
-                }
-                var result = await ProcessRunner.RunAsync("schtasks.exe", arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
-                if (result.ExitCode == 0)
-                {
-                    log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
-                }
-                else
-                {
-                    log.Write(LogEvent.Failed, $"Aufgabe {task.TaskPath}{task.Name}", result.Output.Trim());
-                    notes.Add($"Aufgabe {task.Name} nicht angelegt (schtasks {result.ExitCode})");
-                }
+                arguments.Add("/f");
             }
-            finally
+            var result = await ProcessRunner.RunAsync(SystemTools.TaskScheduler, arguments, token, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            if (result.ExitCode == 0)
             {
-                File.Delete(temp);
+                log.Write(LogEvent.Copied, $"Aufgabe {task.TaskPath}{task.Name}");
+            }
+            else
+            {
+                log.Write(LogEvent.Failed, $"Aufgabe {task.TaskPath}{task.Name}", result.Output.Trim());
+                notes.Add($"Aufgabe {task.Name} nicht angelegt (schtasks {result.ExitCode})");
             }
         }
     }

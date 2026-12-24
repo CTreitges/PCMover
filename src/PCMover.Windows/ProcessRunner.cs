@@ -5,11 +5,18 @@ namespace PCMover.Windows;
 
 public sealed record ProcessResult(int ExitCode, string Output);
 
-/// <summary>Runs a command-line tool without a window and collects its output.</summary>
+/// <summary>
+/// Runs a command-line tool without a window and collects its output. Only by full path: Windows would look for a bare
+/// name in PCMover's folder and in the working directory first.
+/// </summary>
 public static class ProcessRunner
 {
     public static async Task<ProcessResult> RunAsync(string fileName, IEnumerable<string> arguments, CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
+        if (!Path.IsPathFullyQualified(fileName))
+        {
+            throw new ArgumentException($"„{fileName}“ ist kein vollständiger Pfad", nameof(fileName));
+        }
         var start = new ProcessStartInfo(fileName)
         {
             UseShellExecute = false,
