@@ -180,7 +180,7 @@ internal static partial class Program
                         Console.WriteLine($"Dialog: {dialog.FindFirstDescendant(cf => cf.ByAutomationId("ConflictQuestion"))?.Name}");
                     }
                 }
-                catch (Exception ex) when (IsNoAnswer(ex))
+                catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
                 {
                     Console.WriteLine($"Dialog antwortet nicht mehr nach {watch.Elapsed.TotalSeconds:F1} s: {ex.Message}");
                     continue;
@@ -196,7 +196,8 @@ internal static partial class Program
             Thread.Sleep(200);
         }
         meter.Stop();
-        var report = gui.Value("TxtReport");
+        var report = "";
+        GuiHandle.WaitUntil(() => (report = gui.Value("TxtReport")).Length > 0, 60, "Bericht des Imports");
         gui.Screenshot("06-import-bericht.png", gui.Window);
         Console.WriteLine("Bericht:");
         Console.WriteLine(report);
@@ -227,10 +228,11 @@ internal static partial class Program
         var known = ReportFiles(logs);
         gui.Click("BtnImport");
         Window? first = null;
-        GuiHandle.WaitUntil(() => (first = SafeDialog(gui)) is not null, 120, "erster Konfliktdialog im zweiten Import");
-        var firstHandle = first!.Properties.NativeWindowHandle.ValueOrDefault;
-        SafeInvoke(first, "BtnSettings");
-        GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.ValueOrDefault != firstHandle,
+        var firstHandle = IntPtr.Zero;
+        GuiHandle.WaitUntil(() => (first = SafeDialog(gui)) is not null && (firstHandle = first.Properties.NativeWindowHandle.Value) != IntPtr.Zero,
+            120, "erster Konfliktdialog im zweiten Import");
+        SafeInvoke(first!, "BtnSettings");
+        GuiHandle.WaitUntil(() => SafeDialog(gui) is { } next && next.Properties.NativeWindowHandle.Value is var handle && handle != IntPtr.Zero && handle != firstHandle,
             60, "zweiter Konfliktdialog, während das erste Programm schreibt");
         gui.Screenshot("07-schliessen-waehrend-dialog.png");
 
@@ -281,19 +283,13 @@ internal static partial class Program
         return stayed && later == 0 && exited && named == expected.Count && canceled >= 1;
     }
 
-    /// <summary>
-    /// UI Automation got no answer, mostly because the window is going away. FlaUI turns some of the COM errors into a
-    /// TimeoutException or a Win32Exception (both COMException and Win32Exception are an ExternalException).
-    /// </summary>
-    private static bool IsNoAnswer(Exception ex) => ex is ExternalException or TimeoutException or InvalidOperationException or FlaUIException;
-
     private static string SafeName(GuiHandle gui, string automationId)
     {
         try
         {
             return gui.TryFind(automationId)?.Name ?? "-";
         }
-        catch (Exception ex) when (IsNoAnswer(ex))
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return "?";
         }
@@ -309,7 +305,7 @@ internal static partial class Program
         {
             return gui.HasExited ? null : gui.Dialog("ConflictDialog");
         }
-        catch (Exception ex) when (IsNoAnswer(ex))
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return null;
         }
@@ -321,7 +317,7 @@ internal static partial class Program
         {
             dialog.FindFirstDescendant(cf => cf.ByAutomationId(buttonId))?.AsButton().Invoke();
         }
-        catch (Exception ex) when (IsNoAnswer(ex))
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             // The dialog closed in the meantime, or the answer is on its way: the caller looks again.
             Console.WriteLine($"Knopf {buttonId} ohne Antwort: {ex.Message}");
@@ -334,7 +330,7 @@ internal static partial class Program
         {
             return gui.MessageBoxText();
         }
-        catch (Exception ex) when (IsNoAnswer(ex))
+        catch (Exception ex) when (GuiHandle.IsNoAnswer(ex))
         {
             return null;
         }

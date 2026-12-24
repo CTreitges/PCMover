@@ -4,6 +4,7 @@ using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Capturing;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Exceptions;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.UIA3;
@@ -98,7 +99,15 @@ internal sealed class GuiHandle : IDisposable
         {
             return false;
         }
-        button.AsButton().Invoke();
+        try
+        {
+            button.AsButton().Invoke();
+        }
+        catch (Exception ex) when (IsNoAnswer(ex))
+        {
+            // The box closed before it could answer; the caller checks what follows from the button.
+            Console.WriteLine($"Knopf {buttonId} ohne Antwort: {ex.Message}");
+        }
         return true;
     }
 
@@ -118,10 +127,29 @@ internal sealed class GuiHandle : IDisposable
         Console.WriteLine($"Bildschirmfoto {file}");
     }
 
+    /// <summary>
+    /// UI Automation got no answer, mostly because the window is going away. FlaUI turns some of the COM errors into a
+    /// TimeoutException or a Win32Exception (both COMException and Win32Exception are an ExternalException).
+    /// </summary>
+    public static bool IsNoAnswer(Exception ex) => ex is ExternalException or TimeoutException or InvalidOperationException or FlaUIException;
+
+    /// <summary>Waits for the condition; a window that does not answer while it is asked counts as "not yet".</summary>
     public static void WaitUntil(Func<bool> condition, int seconds, string what, Action? onPoll = null)
     {
+        bool Holds()
+        {
+            try
+            {
+                return condition();
+            }
+            catch (Exception ex) when (IsNoAnswer(ex))
+            {
+                Console.WriteLine($"Ohne Antwort beim Warten auf {what}: {ex.Message}");
+                return false;
+            }
+        }
         var watch = Stopwatch.StartNew();
-        while (!condition())
+        while (!Holds())
         {
             if (watch.Elapsed > TimeSpan.FromSeconds(seconds))
             {
