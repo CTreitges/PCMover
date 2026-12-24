@@ -67,7 +67,10 @@ public sealed class FolderLinkTests : IDisposable
     /// <summary>A junction as Windows sets them up; unlike a symbolic link it needs no admin rights.</summary>
     private void MakeFolderLink(string link, string target)
     {
-        Directory.CreateDirectory(target);
+        if (!_links.Contains(target))
+        {
+            Directory.CreateDirectory(target);
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
         if (OperatingSystem.IsWindows())
         {
@@ -267,6 +270,39 @@ public sealed class FolderLinkTests : IDisposable
         // The folder the user moved further still works.
         Assert.Null(PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Moved" }, Settings(@"Moved\a.dat"), Resolve));
     }
+
+    [Fact]
+    public void SecondNameThroughAnotherLinkIsFound()
+    {
+        // The first link names a place outside AppData, only the end of the chain lies in it.
+        var local = Dir("Local");
+        MakeFolderLink(Path.Combine(Dir("Elsewhere"), "Back"), local);
+        MakeFolderLink(Path.Combine(local, "Chain"), Path.Combine(Dir("Elsewhere"), "Back"));
+        Assert.Contains("Ordner-Verknüpfung", BlockedBelow(local, "Chain"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LinksInACircleAreLeftOut()
+    {
+        var local = Dir("Local");
+        MakeFolderLink(Path.Combine(local, "Circle"), Path.Combine(local, "Other"));
+        Directory.Delete(Path.Combine(local, "Other"));
+        MakeFolderLink(Path.Combine(local, "Other"), Path.Combine(local, "Circle"));
+        Assert.Contains("Ordner-Verknüpfung", BlockedBelow(local, "Circle"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAppDataFolderThatIsNotThereDoesNotStopTheCheck()
+    {
+        // Windows gives an empty path for a redirected folder it cannot reach; EmptyPc has no such case.
+        var local = Dir("Local");
+        MakeFolderLink(Path.Combine(local, "Moved"), Dir("E"));
+        Assert.Null(BlockedBelow(local, "Moved", roaming: ""));
+    }
+
+    private static string? BlockedBelow(string local, string folder, string? roaming = null) =>
+        PackageRules.BlockedPlace(new PackageManifest { ProgramName = folder }, new PackageFile { Root = KnownRoot.LocalAppData, TargetPath = folder + @"\Sub\a.dat", Kind = FileKind.Settings },
+            root => root switch { KnownRoot.LocalAppData => local, KnownRoot.RoamingAppData => roaming ?? EmptyPc.Resolve(root), _ => EmptyPc.Resolve(root) });
 
     [Fact]
     public async Task InstallFolderBehindASecondNameOfAppDataIsRejected()

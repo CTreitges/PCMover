@@ -33,7 +33,7 @@ public static class PackageRules
     /// Roots below which nothing is written through a junction. On the system drive it leads around the protected
     /// folders (German Windows: C:\Programme is C:\Program Files, C:\Dokumente und Einstellungen is C:\Users). The
     /// other roots stay open: users move AppData and program folders to another drive and leave a junction behind. Only
-    /// a second name of AppData itself is refused there (<see cref="SecondNameOfAppData"/>).
+    /// a top folder of AppData that leads back into AppData is refused there (<see cref="SecondNameOfAppData"/>).
     /// </summary>
     private static readonly HashSet<KnownRoot> RootsWithoutFolderLinks = [KnownRoot.SystemDrive, .. LinkRoots];
 
@@ -98,7 +98,8 @@ public static class PackageRules
             // The name in the link and, if that is a link again, the end of the chain.
             var targets = new[] { Directory.ResolveLinkTarget(link, returnFinalTarget: false), Directory.ResolveLinkTarget(link, returnFinalTarget: true) };
             // AppData as this PC names it, and where it really lies if the user moved it or the profile to another drive.
-            var appDataFolders = SettingsRoots.Select(resolveRoot).SelectMany(folder => new[] { folder, RealAppDataFolders.GetOrAdd(folder, PathGuard.RealFolder) }).ToList();
+            // A redirected folder Windows cannot reach has no path.
+            var appDataFolders = SettingsRoots.Select(resolveRoot).Where(folder => folder.Length > 0).SelectMany(folder => new[] { folder, RealAppDataFolders.GetOrAdd(folder, PathGuard.RealFolder) }).ToList();
             return targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
