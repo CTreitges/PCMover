@@ -121,7 +121,7 @@ public static partial class ShellItems
 
     /// <summary>
     /// Makes a task XML from another PC registrable here: drops the user ID of the source PC (the task then runs as
-    /// the importing user) and returns UTF-16 text as schtasks expects.
+    /// the importing user).
     /// </summary>
     public static string PrepareTaskXmlForImport(string xml) => UserIdElement().Replace(xml, "");
 
