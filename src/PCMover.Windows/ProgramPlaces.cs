@@ -58,11 +58,6 @@ internal static class ProgramPlaces
                     var drive = Path.GetPathRoot(path)!;
                     return PathGuard.FindFolderLink(drive, path[drive.Length..]) is null ? place : Place.Unknown;
                 }
-                if (next.Contains(@"\Volume{", StringComparison.OrdinalIgnoreCase))
-                {
-                    // A drive without a letter; .NET drops the \\?\ in front and would look in the current folder.
-                    return Place.Unknown;
-                }
                 path = next;
             }
         }

@@ -99,6 +99,28 @@ public sealed class InstallPathTests : IDisposable
         Assert.Equal((KnownRoot.LocalAppData, "Foo", true), WindowsRoots.Split(Path.Combine(_work.FullName, _pc, "D", "me", "AppData", "Local", "Foo"), Root));
     }
 
+    // A junction the user set up on this PC is not on the other one, so the import takes the folder there. What Windows
+    // sets up itself is on both, and so is the place behind it.
+    [Theory]
+    [InlineData(@"ToOtherDrive\Foo", true)]
+    [InlineData(@"ToTools\Foo", true)]
+    [InlineData(@"Tools\Foo", true)]
+    [InlineData(@"ToProfile\Foo", false)]
+    [InlineData(@"Dokumente und Einstellungen\me\Foo", false)]
+    [InlineData(@"Programme", false)]
+    [InlineData(@"Users\me\AppData\Local\Microsoft\Foo", false)]
+    public void TheExportAsksWhatTheOtherPcWillSay(string path, bool taken)
+    {
+        BuildDrive(movedProfile: false);
+        MakeJunction(OnDrive("ToOtherDrive"), Directory.CreateDirectory(Path.Combine(_work.FullName, _pc, "D", "Tools")).FullName);
+        MakeJunction(OnDrive("ToTools"), Directory.CreateDirectory(OnDrive("Tools")).FullName);
+        MakeJunction(OnDrive("ToProfile"), OnDrive(@"Users\me"));
+
+        var problem = WindowsRoots.InstallFolderProblem(OnDrive(path), Root);
+
+        Assert.True((problem is null) == taken, problem ?? "taken");
+    }
+
     [Fact]
     public void JunctionsThatLeadInACircleKeepTheRegisteredName()
     {

@@ -1,7 +1,4 @@
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
 using PCMover.Core.Model;
 using PCMover.Core.Safety;
 
@@ -20,8 +17,8 @@ public sealed class CloudFolderTests : IDisposable
     [Fact]
     public void AMarkedFolderThatIsNoLinkStaysOpen()
     {
-        var folder = Directory.CreateDirectory(Path.Combine(_documents.FullName, "TestApp")).FullName;
-        MarkAsReparsePoint(folder);
+        var folder = Path.Combine(_documents.FullName, "TestApp");
+        ReparsePoints.Mark(folder, ReparsePoints.OwnTag);
         Assert.True(File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint));
 
         Assert.Null(PathGuard.FindFolderLink(_documents.FullName, "TestApp"));
@@ -38,19 +35,59 @@ public sealed class CloudFolderTests : IDisposable
         Run("icacls.exe", $"\"{link}\" /L /deny *S-1-1-0:(S)");
         try
         {
-            string? Blocked(KnownRoot root, FileKind kind) => PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Test App" },
-                new PackageFile { Root = root, TargetPath = @"TestApp\a.dat", Kind = kind }, _ => _documents.FullName);
-
-            Assert.Equal(link, PathGuard.FindFolderLink(_documents.FullName, "TestApp"));
-            Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.Documents, FileKind.Document), StringComparison.Ordinal);
-            Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.LocalAppData, FileKind.Settings), StringComparison.Ordinal);
-            Assert.Equal("Unknown", ProgramPlaces.Of(Path.Combine(link, "svc.exe"), [], [_documents.FullName]).ToString());
+            AssertIsALinkToAnUnknownPlace(link);
         }
         finally
         {
             Run("icacls.exe", $"\"{link}\" /L /remove:d *S-1-1-0");
             Directory.Delete(link);
         }
+    }
+
+    // Spellings of a place that only Windows itself understands: .NET takes them for a path below the current folder. A
+    // junction of this kind can lead into the profile, or be the way to the user's Documents.
+    [Theory]
+    [InlineData(@"\??\Volume{01234567-89ab-cdef-0123-456789abcdef}\Users\me\App")]
+    [InlineData(@"\??\GLOBALROOT\Device\HarddiskVolume99\Users\me\App")]
+    [InlineData(@"\??\HarddiskVolume99\Users\me\App")]
+    [InlineData(@"\Device\HarddiskVolume99\Users\me\App")]
+    [InlineData(@"\DosDevices\C:\Users\me\App")]
+    [InlineData(@"\GLOBAL??\C:\Users\me\App")]
+    [InlineData(@"\??\Global\C:\Users\me\App")]
+    public void AJunctionThatNamesNoDriveLetterIsALinkToAnUnknownPlace(string target)
+    {
+        var link = Path.Combine(_documents.FullName, "TestApp");
+        ReparsePoints.MakeJunction(link, target);
+        try
+        {
+            AssertIsALinkToAnUnknownPlace(link);
+            // As the way to Documents: any folder of the drive may be the user's Documents then.
+            Assert.Contains("eigenen Regeln", PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Daten\Foo" },
+                root => root switch { KnownRoot.SystemDrive => _documents.FullName, KnownRoot.Documents => link, _ => "" }), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    public void ALinkOfAnUnknownKindIsALinkToAnUnknownPlace()
+    {
+        var link = Path.Combine(_documents.FullName, "TestApp");
+        ReparsePoints.Mark(link, ReparsePoints.OwnLinkTag);
+        AssertIsALinkToAnUnknownPlace(link);
+    }
+
+    private void AssertIsALinkToAnUnknownPlace(string link)
+    {
+        string? Blocked(KnownRoot root, FileKind kind) => PackageRules.BlockedPlace(new PackageManifest { ProgramName = "Test App" },
+            new PackageFile { Root = root, TargetPath = @"TestApp\a.dat", Kind = kind }, _ => _documents.FullName);
+
+        Assert.Equal(link, PathGuard.FindFolderLink(_documents.FullName, "TestApp"));
+        Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.Documents, FileKind.Document), StringComparison.Ordinal);
+        Assert.Contains("Ordner-Verknüpfung", Blocked(KnownRoot.LocalAppData, FileKind.Settings), StringComparison.Ordinal);
+        Assert.Equal("Unknown", ProgramPlaces.Of(Path.Combine(link, "svc.exe"), [], [_documents.FullName]).ToString());
     }
 
     private static void Run(string tool, string arguments)
@@ -60,24 +97,4 @@ public sealed class CloudFolderTests : IDisposable
         process.WaitForExit();
         Assert.Equal(0, process.ExitCode);
     }
-
-    // REPARSE_GUID_DATA_BUFFER without data: tag, length, reserved, GUID. The tag is none of Microsoft's (bit 31 clear)
-    // and carries the directory bit (28), which lets a marked folder keep its contents.
-    private static void MarkAsReparsePoint(string folder)
-    {
-        const uint genericWrite = 0x40000000, openExisting = 3, backupSemanticsAndOpenReparsePoint = 0x02200000, setReparsePoint = 0x000900A4;
-        byte[] buffer = [.. BitConverter.GetBytes(0x10000042u), 0, 0, 0, 0, .. Guid.NewGuid().ToByteArray()];
-        using var handle = CreateFile(folder, genericWrite, 0, 0, openExisting, backupSemanticsAndOpenReparsePoint, 0);
-        if (handle.IsInvalid || !DeviceIoControl(handle, setReparsePoint, buffer, buffer.Length, 0, 0, out _, 0))
-        {
-            throw new Win32Exception(Marshal.GetLastPInvokeError());
-        }
-    }
-
-    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint disposition, uint flags, nint template);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DeviceIoControl(SafeFileHandle device, uint code, byte[] input, int inputSize, nint output, int outputSize, out int returned, nint overlapped);
 }

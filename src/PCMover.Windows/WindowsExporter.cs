@@ -46,21 +46,18 @@ public sealed class WindowsExporter
         };
         var sources = new List<SourceItem>();
 
+        if (install is not null && WindowsRoots.InstallFolderProblem(install) is not null)
+        {
+            // The import would refuse the whole package because of this folder (OneDrive below AppData\Local\Microsoft,
+            // PowerShell in ProgramData\Package Cache). Without it winget installs the program again.
+            install = null;
+        }
         if (install is not null)
         {
             var (root, relative, _) = WindowsRoots.Split(install);
             manifest.InstallRoot = root;
             manifest.InstallRelativePath = relative;
-            if (PackageRules.CheckInstallFolder(manifest, WindowsRoots.Resolve) is null)
-            {
-                sources.Add(new SourceItem(root, install, relative, FileKind.Program));
-            }
-            else
-            {
-                // The import would refuse the whole package because of this folder (OneDrive below AppData\Local\Microsoft,
-                // PowerShell in ProgramData\Package Cache). Without it winget installs the program again.
-                (manifest.InstallRoot, manifest.InstallRelativePath, install) = (null, null, null);
-            }
+            sources.Add(new SourceItem(root, install, relative, FileKind.Program));
         }
 
         foreach (var root in new[] { KnownRoot.RoamingAppData, KnownRoot.LocalAppData, KnownRoot.LocalLowAppData })

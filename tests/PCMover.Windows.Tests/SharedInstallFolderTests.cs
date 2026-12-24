@@ -75,7 +75,7 @@ public class SharedInstallFolderTests
             }, null, CancellationToken.None);
 
             Assert.True(results[0].Error is null, results[0].Error);
-            Assert.Equal(named, outcome!.Notes.Any(n => n.StartsWith("Programm nicht installiert", StringComparison.Ordinal)));
+            Assert.Equal(named, outcome!.Notes.Any(n => n.StartsWith("Programmdateien nicht übertragen", StringComparison.Ordinal)));
         }
         finally
         {

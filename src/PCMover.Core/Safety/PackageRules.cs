@@ -41,9 +41,16 @@ public static class PackageRules
 
     /// <summary>
     /// Why the import refuses the install folder and with it the whole package; null if it takes it. The export asks as
-    /// well and packs no folder that would be refused.
+    /// well (WindowsRoots.InstallFolderProblem) and packs no folder that would be refused.
     /// </summary>
-    public static string? CheckInstallFolder(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
+    public static string? CheckInstallFolder(PackageManifest manifest, Func<KnownRoot, string> resolveRoot) =>
+        CheckInstallPlace(manifest, resolveRoot)
+        ?? (manifest.InstallRoot is { } root && WinPath.Normalize(manifest.InstallRelativePath ?? "") is var relative && ThroughFolderLink(root, relative, resolveRoot) is { } link
+            ? $"Installationsordner „{relative}“ {link}"
+            : null);
+
+    /// <summary>The same without a look at the junctions of this PC.</summary>
+    public static string? CheckInstallPlace(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
     {
         if (manifest.InstallRoot is not { } root)
         {
@@ -81,7 +88,7 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt in einem AppData-Ordner, den sich viele Programme teilen";
         }
-        return ThroughFolderLink(root, relative, resolveRoot) is { } link ? $"Installationsordner „{relative}“ {link}" : null;
+        return null;
     }
 
     /// <summary>
@@ -90,17 +97,18 @@ public static class PackageRules
     /// </summary>
     private static bool OverlapsAnotherRoot(string folder, Func<KnownRoot, string> resolveRoot) =>
         Enum.GetValues<KnownRoot>().Where(root => root != KnownRoot.SystemDrive).Select(resolveRoot).Where(other => other.Length > 0)
-            .Any(other => InOneAnother(other, folder) || InOneAnother(RealFolderOrName(other), folder));
+            .Any(other => InOneAnother(other, folder) || LiesInOneWith(other, folder));
 
-    private static string RealFolderOrName(string folder)
+    private static bool LiesInOneWith(string root, string folder)
     {
         try
         {
-            return PathGuard.RealFolder(folder);
+            return InOneAnother(PathGuard.RealFolder(root), folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return folder;
+            // Where the root really lies cannot be told, so it may be this folder.
+            return true;
         }
     }
 
@@ -144,13 +152,13 @@ public static class PackageRules
         }
         try
         {
-            // The name in the link and, if that is a link again, the end of the chain.
-            var targets = new[] { Directory.ResolveLinkTarget(link, returnFinalTarget: false), Directory.ResolveLinkTarget(link, returnFinalTarget: true) };
+            // The name in the link and, if that is a link again, the end of the chain. A link that cannot be read stays
+            // what it is, a folder of AppData.
+            var targets = new[] { PathGuard.LinkTarget(link) ?? link, PathGuard.RealFolder(link) };
             // AppData as this PC names it, and where it really lies if the user moved it or the profile to another drive.
             // A redirected folder Windows cannot reach has no path.
             var appDataFolders = SettingsRoots.Select(resolveRoot).Where(folder => folder.Length > 0).SelectMany(folder => new[] { folder, RealAppDataFolders.GetOrAdd(folder, PathGuard.RealFolder) }).ToList();
-            // No target: the junction may not be read, so where it leads cannot be told either.
-            return targets.All(t => t is null) || targets.OfType<FileSystemInfo>().Any(t => appDataFolders.Any(folder => InOneAnother(folder, t.FullName))) ? link : null;
+            return targets.Any(target => appDataFolders.Any(folder => InOneAnother(folder, target))) ? link : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -343,7 +351,7 @@ public static class PackageRules
         var parts = folder.TrimEnd('\\').Split('\\')[1..];
         // An empty part or a short name (MICROS~1) would hide the Windows folder from the check below (review round 3).
         if (!folder.StartsWith('\\') || parts.Any(p => string.IsNullOrWhiteSpace(p.Replace(".", "")) || PathGuard.IsShortName(p))
-            || folder.IndexOfAny(['"', '<', '>', '|', ':', '*', '?']) >= 0 || folder.Any(char.IsControl))
+            || folder.IndexOfAny(['"', '<', '>', '|', ':', '*', '?']) >= 0 || ReportText.HasHidden(folder))
         {
             return $"Aufgabenordner „{task.TaskPath}“ ist ungültig";
         }
@@ -381,7 +389,7 @@ public static class PackageRules
             return dumps.SelectMany(d => d.Keys)
                 .Where(k => RegistryGuard.Normalize(k.Path).Equals(path, StringComparison.OrdinalIgnoreCase))
                 .SelectMany(k => k.Values)
-                .Any(v => v.Name.Equals("DisplayName", StringComparison.OrdinalIgnoreCase) && v.Data.Trim().Equals(manifest.ProgramName.Trim(), StringComparison.OrdinalIgnoreCase));
+                .Any(v => v.Name.Equals("DisplayName", StringComparison.OrdinalIgnoreCase) && ReportText.WithoutHidden(v.Data).Trim().Equals(manifest.ProgramName.Trim(), StringComparison.OrdinalIgnoreCase));
         }
         return ProgramKeywords.From(manifest.ProgramName).Matches(last);
     }

@@ -1,4 +1,5 @@
 using PCMover.Core.Progress;
+using PCMover.Core.Safety;
 
 namespace PCMover.Core.Jobs;
 
@@ -142,8 +143,10 @@ public sealed class JobQueue<T>
         }
         catch (Exception ex)
         {
-            Tracker.SetState(item.Name, JobState.Failed, ex.Message);
-            return new JobResult(item.Name, JobState.Failed, ex.Message, DateTime.UtcNow - started);
+            // It may quote the package, e.g. a path.
+            var message = ReportText.OneLine(ex.Message);
+            Tracker.SetState(item.Name, JobState.Failed, message);
+            return new JobResult(item.Name, JobState.Failed, message, DateTime.UtcNow - started);
         }
         finally
         {

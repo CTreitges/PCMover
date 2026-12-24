@@ -1,6 +1,7 @@
 using Microsoft.Win32;
 using PCMover.Core.Logging;
 using PCMover.Core.Model;
+using PCMover.Core.Packaging;
 using PCMover.Core.Safety;
 using PCMover.Windows;
 
@@ -34,6 +35,19 @@ public class ServiceAccountTests
         Assert.Null(account);
         Assert.Contains("FooSvc nicht angelegt", note);
         Assert.Contains(@".\backup", note);
+    }
+
+    [Fact]
+    public void HiddenCharactersOfThePackageDoNotReachTheReport()
+    {
+        const string odd = "a\r\nb\u202Ec\u2028d";
+
+        var (_, note) = WindowsImporter.AccountFor(new ServiceEntry { Name = "FooSvc", Account = odd });
+        var outcome = new ImportOutcome("Foo", ConflictChoice.Install, false, 0, 0, 0, [odd], [odd], "");
+
+        Assert.Contains("„abcd“", note);
+        Assert.Equal(["a??b?c?d"], outcome.Notes);
+        Assert.Equal(["a??b?c?d"], outcome.BlockedRegistryKeys);
     }
 
     [Fact]

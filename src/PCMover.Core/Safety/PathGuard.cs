@@ -190,6 +190,25 @@ public static partial class PathGuard
     public const int MaxLinks = 32;
 
     /// <summary>
+    /// The place a junction or another link names, or null if the folder is none. Throws if the link names it in a way only
+    /// Windows understands, e.g. a drive without a letter (Volume{…}, GLOBALROOT\Device\…): .NET takes that for a path
+    /// below another folder, and there is nothing.
+    /// </summary>
+    public static string? LinkTarget(string folder)
+    {
+        if (new DirectoryInfo(folder) is not { Exists: true } info || !info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+            || info.ResolveLinkTarget(returnFinalTarget: false) is not { } target)
+        {
+            return null;
+        }
+        var name = info.LinkTarget ?? "";
+        var isDevice = name.StartsWith(@"\\?\", StringComparison.Ordinal) || name.StartsWith(@"\\.\", StringComparison.Ordinal);
+        return isDevice || !Path.IsPathFullyQualified(name) && !target.Exists
+            ? throw new IOException($"Das Ziel der Ordner-Verknüpfung {folder} lässt sich nicht feststellen")
+            : target.FullName;
+    }
+
+    /// <summary>
     /// The path with the first junction or other link on the way replaced by the place it names, or null if there is
     /// none. One link at a time, so that the caller can stop at the first name it accepts.
     /// </summary>
@@ -201,10 +220,9 @@ public static partial class PathGuard
         for (var i = 0; i < segments.Length; i++)
         {
             folder = Path.Combine(folder, segments[i]);
-            if (new DirectoryInfo(folder) is { Exists: true } info && info.Attributes.HasFlag(FileAttributes.ReparsePoint)
-                && info.ResolveLinkTarget(returnFinalTarget: false) is { } target)
+            if (LinkTarget(folder) is { } target)
             {
-                return Path.Combine([target.FullName, .. segments[(i + 1)..]]);
+                return Path.Combine([target, .. segments[(i + 1)..]]);
             }
         }
         return null;

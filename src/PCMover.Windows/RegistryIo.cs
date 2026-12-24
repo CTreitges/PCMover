@@ -100,7 +100,7 @@ public static class RegistryIo
             var path = RegistryGuard.Normalize(keyDump.Path);
             if (!RegistryGuard.IsAllowed(path, programRoots, out _))
             {
-                blocked.Add(Printable(path));
+                blocked.Add(ReportText.OneLine(path));
                 continue;
             }
             if (!include(path))
@@ -134,7 +134,7 @@ public static class RegistryIo
             {
                 if (!RegistryGuard.IsValidValueName(value.Name))
                 {
-                    blocked.Add(Printable($"{path} (Wert „{value.Name}“)"));
+                    blocked.Add(ReportText.OneLine($"{path} (Wert „{value.Name}“)"));
                     continue;
                 }
                 if (state == EntryState.Own && PackageRules.UninstallCommands.Contains(value.Name))
@@ -156,9 +156,6 @@ public static class RegistryIo
         }
         return (written, blocked);
     }
-
-    /// <summary>A name from the package on one line, for the log and the report.</summary>
-    private static string Printable(string name) => string.Concat(name.Select(c => char.IsControl(c) ? '?' : c));
 
     /// <summary>Uninstall entry on the target PC: not there yet, of the program of the package, or of another one.</summary>
     private enum EntryState

@@ -6,6 +6,7 @@ using PCMover.Core.Logging;
 using PCMover.Core.Model;
 using PCMover.Core.Packaging;
 using PCMover.Core.Progress;
+using PCMover.Core.Safety;
 using PCMover.Windows;
 
 namespace PCMover.Cli;
@@ -201,7 +202,7 @@ internal static class Program
             // the others from being checked.
             catch (Exception ex)
             {
-                Console.WriteLine($"ABGELEHNT {package.Name}: {ex.Message}");
+                Console.WriteLine($"ABGELEHNT {package.Name}: {ReportText.OneLine(ex.Message)}");
                 failed++;
             }
         }

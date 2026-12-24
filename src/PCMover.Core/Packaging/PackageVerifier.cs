@@ -27,6 +27,11 @@ public static class PackageVerifier
         IReadOnlyList<string> BlockedFiles,
         HashSet<string> ProgramFiles)
     {
+        // Both name paths and other text of the package.
+        public IReadOnlyList<string> Errors { get; } = [.. Errors.Select(ReportText.OneLine)];
+
+        public IReadOnlyList<string> BlockedFiles { get; } = [.. BlockedFiles.Select(ReportText.OneLine)];
+
         public bool Ok => Errors.Count == 0;
 
         public static string ServiceLabel(ServiceEntry service) => $"Dienst {service.Name}";

@@ -37,7 +37,13 @@ public sealed record ImportOutcome(
     int RegistryKeys,
     IReadOnlyList<string> BlockedRegistryKeys,
     IReadOnlyList<string> Notes,
-    string BackupDirectory);
+    string BackupDirectory)
+{
+    // Both quote the package; each entry is one line of the report.
+    public IReadOnlyList<string> BlockedRegistryKeys { get; } = [.. BlockedRegistryKeys.Select(ReportText.OneLine)];
+
+    public IReadOnlyList<string> Notes { get; } = [.. Notes.Select(ReportText.OneLine)];
+}
 
 /// <summary>
 /// Imports one package: check everything first, then winget or file copy, settings, registry, PATH, services
@@ -118,7 +124,7 @@ public static class WindowsImporter
         if (!installedByWinget && FileRestorer.IncludesProgramFiles(choice) && manifest.WingetId is not null && manifest.InstallRoot is null)
         {
             // Without winget: the export leaves out a folder the import refuses, so only the settings are in the package.
-            notes.Add("Programm nicht installiert: Es steckt nicht im Paket, nur winget kann es installieren. Bitte winget einschalten oder das Programm selbst installieren");
+            notes.Add("Programmdateien nicht übertragen: Sie stecken nicht im Paket, nur winget kann das Programm installieren. Bitte winget einschalten oder das Programm selbst installieren");
         }
 
         context.Phase("Dateien kopieren");
@@ -287,7 +293,7 @@ public static class WindowsImporter
         }
         var account = ServiceAccounts.Transferable(service.Account, service.Name);
         return (account, account is null
-            ? $"Dienst {service.Name} nicht angelegt: Er lief unter dem Konto „{string.Concat(service.Account.Where(c => !char.IsControl(c)))}“, das überträgt PCMover nicht. Bitte das Programm neu installieren oder den Dienst von Hand einrichten"
+            ? $"Dienst {service.Name} nicht angelegt: Er lief unter dem Konto „{ReportText.Printable(service.Account)}“, das überträgt PCMover nicht. Bitte das Programm neu installieren oder den Dienst von Hand einrichten"
             : null);
     }
 

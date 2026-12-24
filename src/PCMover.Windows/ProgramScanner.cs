@@ -62,7 +62,7 @@ public static class ProgramScanner
 
     private static ProgramInfo? Read(RegistryKey key)
     {
-        if (key.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(name))
+        if (key.GetValue("DisplayName") is not string name || string.IsNullOrWhiteSpace(ReportText.WithoutHidden(name)))
         {
             return null;
         }
@@ -79,7 +79,8 @@ public static class ProgramScanner
         }
         return new ProgramInfo
         {
-            Name = name.Trim(),
+            // Without marks for the reading direction and the like: the import refuses them in the name of a program.
+            Name = ReportText.WithoutHidden(name).Trim(),
             DisplayVersion = key.GetValue("DisplayVersion") as string,
             Publisher = key.GetValue("Publisher") as string,
             InstallLocation = string.IsNullOrWhiteSpace(location) ? null : Path.TrimEndingDirectorySeparator(location),
@@ -124,9 +125,8 @@ public static class ProgramScanner
             program.InstallLocationExists = Directory.Exists(program.InstallLocation);
             if (program.InstallLocationExists)
             {
-                var (root, relative, known) = WindowsRoots.Split(program.InstallLocation);
-                program.InstallLocationKnownRoot = known;
-                program.InstallFolderProblem = PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, WindowsRoots.Resolve);
+                program.InstallLocationKnownRoot = WindowsRoots.Split(program.InstallLocation).KnownRoot;
+                program.InstallFolderProblem = WindowsRoots.InstallFolderProblem(program.InstallLocation);
                 var own = services.Where(s => PathGuard.RelativeIfBelow(program.InstallLocation, s.Executable) is not null).ToList();
                 program.ServiceCount = own.Count;
                 program.DriverServiceCount = own.Count(s => ServiceScanner.IsDriver(s.Type));

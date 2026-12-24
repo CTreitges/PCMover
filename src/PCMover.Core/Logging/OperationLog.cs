@@ -1,4 +1,5 @@
 using System.Globalization;
+using PCMover.Core.Safety;
 
 namespace PCMover.Core.Logging;
 
@@ -62,6 +63,7 @@ public sealed class OperationLog : IDisposable
             {
                 return false;
             }
+            line = ReportText.OneLine(line);
             _lines.Add(line);
             _writer?.WriteLine(line);
             return true;

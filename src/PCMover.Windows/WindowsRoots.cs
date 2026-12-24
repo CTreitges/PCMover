@@ -59,6 +59,48 @@ public static class WindowsRoots
         throw new InvalidOperationException($"Pfad liegt nicht auf dem Systemlaufwerk: {absolutePath}");
     }
 
+    /// <summary>
+    /// Why the import would refuse a package with this install folder; null if it takes it. A junction the user set up on
+    /// this PC (C:\Tools leads to D:\Tools) does not count, because the other PC has a plain folder there.
+    /// </summary>
+    public static string? InstallFolderProblem(string absolutePath) => InstallFolderProblem(absolutePath, Resolve);
+
+    /// <param name="resolveRoot">Where the roots are; a test gives folders of its own.</param>
+    internal static string? InstallFolderProblem(string absolutePath, Func<KnownRoot, string> resolveRoot)
+    {
+        var (root, relative, _) = Split(absolutePath, resolveRoot);
+        var manifest = new PackageManifest { InstallRoot = root, InstallRelativePath = relative };
+        if (PackageRules.CheckInstallFolder(manifest, resolveRoot) is not { } problem)
+        {
+            return null;
+        }
+        return root == KnownRoot.SystemDrive && PackageRules.CheckInstallPlace(manifest, resolveRoot) is null && LeadsToAnAllowedPlace(absolutePath, resolveRoot)
+            ? null
+            : problem;
+    }
+
+    /// <summary>
+    /// Whether the junctions on the way lead to another drive or to a folder the import takes. The ones Windows sets up
+    /// itself do not (C:\Dokumente und Einstellungen is C:\Users), and those the other PC has as well.
+    /// </summary>
+    private static bool LeadsToAnAllowedPlace(string absolutePath, Func<KnownRoot, string> resolveRoot)
+    {
+        try
+        {
+            var real = PathGuard.RealFolder(absolutePath);
+            if (PathGuard.RelativeIfBelow(PathGuard.RealFolder(resolveRoot(KnownRoot.SystemDrive)), real) is null)
+            {
+                return true;
+            }
+            var (root, relative, _) = Split(real, resolveRoot);
+            return PackageRules.CheckInstallPlace(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, resolveRoot) is null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static (KnownRoot Root, string Relative)? BelowInstallRoot(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
         foreach (var root in InstallRoots)

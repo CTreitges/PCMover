@@ -119,6 +119,48 @@ public sealed class PackageTests : IDisposable
     public void OwnFolderOnSystemDriveIsAllowed() =>
         Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }, EmptyPc.Resolve));
 
+    private static void AssertOneLine(string text) =>
+        Assert.DoesNotContain(text, c => char.IsControl(c) || c is '\u2028' or '\u2029' or '\u202E' or '\u200E');
+
+    // Whatever text of a package gets into the results of the check, the log or an error message.
+    [Fact]
+    public async Task TextOfThePackageStaysOnOneLine()
+    {
+        const string odd = "a\r\nb\u202Ec\u2028d";
+        var (_, plan) = MakeProgram();
+        var package = await Export(plan, Dir("pkg"));
+        var manifest = ManifestStore.Load(package);
+        manifest.Files[0].Root = KnownRoot.Documents;
+        manifest.Files[0].Kind = FileKind.Document;
+        manifest.Files[0].TargetPath = "Foo\u202E\u2028\\a.txt";
+        manifest.WingetId = odd;
+        manifest.ScheduledTasks.Add(new TaskEntry { Name = "x", TaskPath = @"\Foo" + odd, XmlFile = "a.xml" });
+
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
+
+        Assert.True(report.Errors.Count >= 2);
+        Assert.All(report.Errors, AssertOneLine);
+        AssertOneLine(Assert.Single(report.BlockedFiles));
+        Assert.NotNull(PackageRules.CheckTaskPlace(new TaskEntry { Name = "x", TaskPath = "\\Foo\u202E\\" }));
+
+        using var log = new OperationLog(null);
+        log.Write(LogEvent.Blocked, odd, odd);
+        AssertOneLine(Assert.Single(log.Lines));
+
+        var results = await new JobQueue<int>(1).RunAsync([new JobItem<int>("x", 1, 0)], (_, _) => throw new IOException(odd), null, CancellationToken.None);
+        Assert.Equal("a??b?c?d", results[0].Error);
+    }
+
+    [Fact]
+    public void AnUninstallEntryWithAHiddenCharacterStillBelongsToItsProgram()
+    {
+        // Some programs carry a mark for the reading direction in their name; the export leaves it out of the program name.
+        const string key = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Foo";
+        var dump = new RegistryDump { Keys = [new RegistryKeyDump { Path = key, Values = [new RegistryValueDump { Name = "DisplayName", Kind = "String", Data = "Foo\u200E" }] }] };
+
+        Assert.True(PackageRules.RootBelongsToProgram(key, new PackageManifest { ProgramName = "Foo" }, [dump], []));
+    }
+
     // The name stands in the report. A line break or a character that turns the text around could fake a line there.
     [Theory]
     [InlineData("Foo\r\n    Hinweis: alles in Ordnung")]
@@ -357,6 +399,10 @@ public sealed class PackageTests : IDisposable
     [InlineData(""" "files": [ { "targetPath": "x\ud800" } ] """)]
     [InlineData(""" "programName": null """)]
     [InlineData(""" "programName": "x\ud800" """)]
+    // The name starts a line of the report, so a line break in it could fake the next one.
+    [InlineData(""" "programName": "Foo: installiert\r\n    Hinweis: alles in Ordnung" """)]
+    [InlineData(""" "programName": "Foo\u202egnudlem" """)]
+    [InlineData(""" "metaFileHashes": { "a\u2028b": 1 } """)]
     [InlineData(""" "installRelativePath": "x\ud800\\Foo" """)]
     [InlineData(""" "registryFiles": null """)]
     [InlineData(""" "registryFiles": [ null ] """)]
@@ -375,8 +421,11 @@ public sealed class PackageTests : IDisposable
         var package = Dir("damaged");
         File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": 3, "complete": true, {{fields}} }""");
 
-        Assert.Contains("beschädigt", Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message, StringComparison.Ordinal);
-        Assert.Single(PackageFinder.Find(package));
+        var message = Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message;
+        Assert.Contains("beschädigt", message, StringComparison.Ordinal);
+        AssertOneLine(message);
+        // This name is shown before the package is loaded.
+        AssertOneLine(Assert.Single(PackageFinder.Find(package)).Name);
     }
 
     [Theory]

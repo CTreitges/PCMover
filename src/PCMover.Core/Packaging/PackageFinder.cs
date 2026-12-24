@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PCMover.Core.Safety;
 
 namespace PCMover.Core.Packaging;
 
@@ -41,7 +42,7 @@ public static class PackageFinder
                         && property.Value.ValueKind == JsonValueKind.String
                         && !string.IsNullOrWhiteSpace(property.Value.GetString()))
                     {
-                        return property.Value.GetString()!;
+                        return ReportText.OneLine(property.Value.GetString()!);
                     }
                 }
             }
