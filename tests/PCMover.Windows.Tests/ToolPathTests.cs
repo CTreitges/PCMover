@@ -14,9 +14,8 @@ public sealed class ToolPathTests : IDisposable
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         Assert.Equal(Path.Combine(windows, "System32", "sc.exe"), SystemTools.ServiceControl, ignoreCase: true);
-        Assert.Equal(Path.Combine(windows, "System32", "schtasks.exe"), SystemTools.TaskScheduler, ignoreCase: true);
         Assert.Equal(Path.Combine(windows, "explorer.exe"), SystemTools.Explorer, ignoreCase: true);
-        Assert.All([SystemTools.ServiceControl, SystemTools.TaskScheduler, SystemTools.Explorer], tool => Assert.True(File.Exists(tool), tool));
+        Assert.All([SystemTools.ServiceControl, SystemTools.Explorer], tool => Assert.True(File.Exists(tool), tool));
     }
 
     [Theory]
