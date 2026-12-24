@@ -36,18 +36,21 @@ public static class WindowsRoots
     /// name (German Windows: C:\Programme\Foo, AppData\Local\Anwendungsdaten\Foo) counts as the folder it leads to,
     /// because the import refuses the second name.
     /// </summary>
-    public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath)
+    public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath) => Split(absolutePath, Resolve);
+
+    /// <param name="resolveRoot">Where the roots are; a test gives folders of its own.</param>
+    internal static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
-        var named = BelowInstallRoot(absolutePath, Resolve);
-        if (named is null || PackageRules.IsBehindSecondNameOfAppData(named.Value.Root, named.Value.Relative, Resolve))
+        var named = BelowInstallRoot(absolutePath, resolveRoot);
+        if (named is null || PackageRules.IsBehindSecondNameOfAppData(named.Value.Root, named.Value.Relative, resolveRoot))
         {
-            named = BehindFolderLinks(absolutePath) ?? named;
+            named = BehindFolderLinks(absolutePath, resolveRoot) ?? named;
         }
         if (named is { } found)
         {
             return (found.Root, found.Relative, true);
         }
-        var drive = Resolve(KnownRoot.SystemDrive);
+        var drive = resolveRoot(KnownRoot.SystemDrive);
         var onDrive = PathGuard.RelativeIfBelow(drive, absolutePath);
         if (onDrive is not null)
         {
@@ -78,11 +81,11 @@ public static class WindowsRoots
     /// The install root a path really leads to if folders on the way are junctions, however many; otherwise null. The
     /// roots are followed as well: the profile may lie on another drive.
     /// </summary>
-    private static (KnownRoot Root, string Relative)? BehindFolderLinks(string absolutePath)
+    private static (KnownRoot Root, string Relative)? BehindFolderLinks(string absolutePath, Func<KnownRoot, string> resolveRoot)
     {
         try
         {
-            return BelowInstallRoot(PathGuard.RealFolder(absolutePath), root => Resolve(root) is { Length: > 0 } folder ? PathGuard.RealFolder(folder) : "");
+            return BelowInstallRoot(PathGuard.RealFolder(absolutePath), root => resolveRoot(root) is { Length: > 0 } folder ? PathGuard.RealFolder(folder) : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
