@@ -95,8 +95,8 @@ public static class PackageRules
     /// A settings file must lie in a folder of the program, as the export finds them (WindowsExporter.MatchingFolders):
     /// a top folder named like the program, or vendor\program. Otherwise "settings only" could overwrite another
     /// program that lives in AppData (winget.exe in WindowsApps, OneDrive, XLSTART). Folders many programs share
-    /// count as neither, whatever the package calls itself: Programs holds per-user installs, which settings never
-    /// overwrite.
+    /// count as neither, on both levels and whatever the package calls itself: Programs holds per-user installs, which
+    /// settings never overwrite.
     /// </summary>
     private static bool InProgramSettingsFolder(PackageManifest manifest, string targetPath)
     {
@@ -106,7 +106,7 @@ public static class PackageRules
             return false;
         }
         var keywords = ProgramKeywords.From(manifest.ProgramName);
-        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]);
+        return keywords.Matches(parts[0]) || parts.Length >= 3 && keywords.Matches(parts[1]) && !SharedAppDataFolders.Contains(parts[1]);
     }
 
     private static readonly HashSet<string> SharedAppDataFolders = new(StringComparer.OrdinalIgnoreCase) { "Microsoft", "Programs", "Packages", "Temp" };
