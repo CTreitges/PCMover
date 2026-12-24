@@ -44,8 +44,13 @@ $svc = "$env:ProgramFiles\PCMoverTestService"
 New-Item -ItemType Directory -Force $svc | Out-Null
 Copy-Item "$TestAppDir\*" $svc -Recurse -Force
 New-UninstallEntry 'PCMoverTestService' 'PCMover Test Service' $svc
-sc.exe create PCMoverTestSvc binPath= "`"$svc\pcmover-testapp.exe`" service" start= auto DisplayName= "PCMover Test Service" | Out-Host
+# LocalService, not the default LocalSystem: the import must keep the account (audit P-4).
+sc.exe create PCMoverTestSvc binPath= "`"$svc\pcmover-testapp.exe`" service" start= auto DisplayName= "PCMover Test Service" obj= "NT AUTHORITY\LocalService" | Out-Host
 sc.exe start PCMoverTestSvc | Out-Host
+# A second service with an account of its own (local user, random password): the import must not create it.
+$password = [guid]::NewGuid().ToString('N') + 'aA1!'
+New-LocalUser -Name 'pcmovertest' -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+sc.exe create PCMoverTestOwnSvc binPath= "`"$svc\pcmover-testapp.exe`" service" start= demand obj= ".\pcmovertest" password= $password | Out-Host
 $action = New-ScheduledTaskAction -Execute "$svc\pcmover-testapp.exe" -Argument 'task'
 $trigger = New-ScheduledTaskTrigger -Daily -At 3am
 Register-ScheduledTask -TaskName 'PCMoverTestTask' -Action $action -Trigger $trigger -Description 'PCMover E2E' | Out-Null

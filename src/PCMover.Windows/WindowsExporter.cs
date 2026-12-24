@@ -218,6 +218,7 @@ public sealed class WindowsExporter
                 DisplayName = service.DisplayName,
                 ExecutableRelativeToInstall = relative,
                 Arguments = service.Arguments,
+                Account = service.Account,
                 StartMode = ServiceScanner.StartModeName(service.Start),
                 ServiceType = service.Type,
             });
