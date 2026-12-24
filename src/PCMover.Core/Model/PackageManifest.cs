@@ -112,6 +112,9 @@ public sealed class ServiceEntry
     public string ExecutableRelativeToInstall { get; set; } = "";
     public string? Arguments { get; set; }
 
+    /// <summary>Account the service ran as, as in the registry (ObjectName); null in packages of older versions.</summary>
+    public string? Account { get; set; }
+
     /// <summary>auto, demand or disabled.</summary>
     public string StartMode { get; set; } = "demand";
 
