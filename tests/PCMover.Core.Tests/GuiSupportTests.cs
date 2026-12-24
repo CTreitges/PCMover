@@ -169,6 +169,15 @@ public class AdminNeedsTests
     }
 
     [Fact]
+    public void FolderOnlyAnAdminMaySeeNeedsAdmin()
+    {
+        // The rules look at the folders of this PC; this must not stop the question before the import.
+        var m = UserOnly();
+        m.Files.Add(new PackageFile { Root = KnownRoot.CommonDesktop, TargetPath = "Foo.lnk", Kind = FileKind.Shortcut });
+        Assert.Single(AdminNeeds.Parts(m, ConflictChoice.Install, _ => throw new UnauthorizedAccessException(), []));
+    }
+
+    [Fact]
     public void UserPathEntryNeedsNoAdmin()
     {
         var m = UserOnly();

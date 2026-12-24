@@ -21,7 +21,7 @@ public static class AdminNeeds
         {
             return parts;
         }
-        if ((manifest.InstallRoot is { } root && MachineRoots.Contains(root)) || manifest.Files.Any(f => MachineRoots.Contains(f.Root) && PackageRules.BlockedPlace(manifest, f, resolveRoot) is null))
+        if ((manifest.InstallRoot is { } root && MachineRoots.Contains(root)) || manifest.Files.Any(f => MachineRoots.Contains(f.Root) && IsWritten(manifest, f, resolveRoot)))
         {
             parts.Add("Programme-Ordner und gemeinsame Verknüpfungen");
         }
@@ -43,5 +43,18 @@ public static class AdminNeeds
             parts.Add("System-PATH");
         }
         return parts;
+    }
+
+    private static bool IsWritten(PackageManifest manifest, PackageFile file, Func<KnownRoot, string> resolveRoot)
+    {
+        try
+        {
+            return PackageRules.BlockedPlace(manifest, file, resolveRoot) is null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A folder on the way that only an admin may look at.
+            return true;
+        }
     }
 }
