@@ -16,6 +16,7 @@ public static class PackageVerifier
     /// <param name="ProgramRegistryRoots">Manifest roots that belong to this program; keys outside them are blocked.</param>
     /// <param name="TaskXml">Checked task XML per task label, as read once from the package.</param>
     /// <param name="BlockedFiles">Files the import leaves out because of their place (<see cref="PackageRules.BlockedPlace"/>), each with its reason.</param>
+    /// <param name="ProgramFiles">Program files of the package (<see cref="PackageRules.PackagedProgramFiles"/>) the commands were checked against.</param>
     public sealed record Report(
         IReadOnlyList<string> Errors,
         IReadOnlyList<string> BlockedRegistryKeys,
@@ -23,7 +24,8 @@ public static class PackageVerifier
         IReadOnlyList<RegistryDump> RegistryDumps,
         IReadOnlyList<string> ProgramRegistryRoots,
         IReadOnlyDictionary<string, string> TaskXml,
-        IReadOnlyList<string> BlockedFiles)
+        IReadOnlyList<string> BlockedFiles,
+        HashSet<string> ProgramFiles)
     {
         public bool Ok => Errors.Count == 0;
 
@@ -32,7 +34,8 @@ public static class PackageVerifier
         public static string TaskLabel(TaskEntry task) => $"Aufgabe {task.TaskPath}{task.Name}";
     }
 
-    public static async Task<Report> VerifyAsync(string packageDirectory, PackageManifest manifest, Action<long>? onBytes, CancellationToken cancellationToken)
+    /// <param name="resolveRoot">Where the roots are on this PC: some places are only recognized there (junctions).</param>
+    public static async Task<Report> VerifyAsync(string packageDirectory, PackageManifest manifest, Func<KnownRoot, string> resolveRoot, Action<long>? onBytes, CancellationToken cancellationToken)
     {
         var errors = new List<string>();
         var blocked = new List<string>();
@@ -43,7 +46,7 @@ public static class PackageVerifier
         {
             errors.Add($"ungültige winget-ID „{manifest.WingetId}“");
         }
-        if (PackageRules.CheckInstallFolder(manifest) is { } installError)
+        if (PackageRules.CheckInstallFolder(manifest, resolveRoot) is { } installError)
         {
             errors.Add(installError);
         }
@@ -61,7 +64,7 @@ public static class PackageVerifier
                 errors.Add(placeError);
                 continue;
             }
-            if (PackageRules.BlockedPlace(manifest, file) is { } blockedReason)
+            if (PackageRules.BlockedPlace(manifest, file, resolveRoot) is { } blockedReason)
             {
                 // Not an error: the import leaves this file out (FileRestorer) and the rest of the package is fine.
                 // After CheckFilePlace, so a target outside the install folder still rejects the package.
@@ -113,7 +116,7 @@ public static class PackageVerifier
                 dumps.Add(System.Text.Json.JsonSerializer.Deserialize<RegistryDump>(content, ManifestStore.JsonOptions) ?? new RegistryDump());
             }
         }
-        var packaged = PackageRules.PackagedProgramFiles(manifest);
+        var packaged = PackageRules.PackagedProgramFiles(manifest, resolveRoot);
         var programRoots = new List<string>();
         foreach (var root in manifest.RegistryRoots)
         {
@@ -175,7 +178,7 @@ public static class PackageVerifier
                 errors.Add($"PATH-Eintrag „{entry.RelativeToInstall}“: {reason}");
             }
         }
-        return new Report(errors, blocked, external, dumps, programRoots, taskXml, blockedFiles);
+        return new Report(errors, blocked, external, dumps, programRoots, taskXml, blockedFiles, packaged);
     }
 
     /// <summary>Reads a registry or task file once and returns its text only if its hash matches the manifest.</summary>

@@ -60,7 +60,12 @@ Rote Programme zeigen ihren Grund in der Liste. „Alle anzeigen“ blendet auch
 - `export_log.txt`: jede Komponente steht genau einmal darin (kopiert, übersprungen oder Fehler).
 
 Beim Import prüft PCMover jedes Paket: Hash jeder Datei, keine Pfade außerhalb der bekannten Ordner (kein `..`),
-Registry nur unterhalb des Programms. Schlüssel wie `…\Run`, `Winlogon` oder Image File Execution Options werden
+Registry nur unterhalb des Programms. Ein Installationsordner direkt auf `C:\` darf nicht über eine
+Ordner-Verknüpfung (Junction) führen, sonst wird das Paket abgelehnt: Auf deutschem Windows ist `C:\Programme` nur
+ein zweiter Name für `C:\Program Files`. Dateien hinter einer Junction innerhalb dieses Ordners und Verknüpfungen
+hinter einer Junction in Startmenü oder Desktop werden ausgelassen und im Bericht als gesperrt genannt. Eigene
+Junctions unter AppData oder `C:\Program Files` funktionieren weiter. Schlüssel wie `…\Run`, `Winlogon` oder Image
+File Execution Options werden
 gesperrt und im Bericht genannt. Einstellungsdateien schreibt der Import nur in die AppData-Ordner und nicht ins
 Startmenü; über Startmenü, Autostart-Ordner und Desktop kommen nur Verknüpfungen (`.lnk`). Eine andere Datei mit einem
 solchen Ziel wird ausgelassen und im Bericht als gesperrt genannt. „Nur Einstellungen“ schreibt damit nichts in den

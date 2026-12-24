@@ -31,9 +31,31 @@ public static class WindowsRoots
         KnownRoot.RoamingAppData,
     ];
 
-    /// <summary>Splits an absolute path into root and relative path; falls back to the system drive.</summary>
+    /// <summary>
+    /// Splits an absolute path into root and relative path; falls back to the system drive. A path under a second folder
+    /// name (German Windows: C:\Programme\Foo) counts as the folder it leads to, because the import refuses the second name.
+    /// </summary>
     public static (KnownRoot Root, string Relative, bool KnownRoot) Split(string absolutePath)
     {
+        if ((BelowInstallRoot(absolutePath) ?? BelowInstallRoot(BehindFolderLink(absolutePath))) is { } found)
+        {
+            return (found.Root, found.Relative, true);
+        }
+        var drive = Resolve(KnownRoot.SystemDrive);
+        var onDrive = PathGuard.RelativeIfBelow(drive, absolutePath);
+        if (onDrive is not null)
+        {
+            return (KnownRoot.SystemDrive, onDrive, false);
+        }
+        throw new InvalidOperationException($"Pfad liegt nicht auf dem Systemlaufwerk: {absolutePath}");
+    }
+
+    private static (KnownRoot Root, string Relative)? BelowInstallRoot(string? absolutePath)
+    {
+        if (absolutePath is null)
+        {
+            return null;
+        }
         foreach (var root in InstallRoots)
         {
             var folder = Resolve(root);
@@ -44,15 +66,28 @@ public static class WindowsRoots
             var relative = PathGuard.RelativeIfBelow(folder, absolutePath);
             if (relative is { Length: > 0 })
             {
-                return (root, relative, true);
+                return (root, relative);
             }
         }
+        return null;
+    }
+
+    /// <summary>Where a path on the system drive really leads if a folder on the way is a junction; otherwise null.</summary>
+    private static string? BehindFolderLink(string absolutePath)
+    {
         var drive = Resolve(KnownRoot.SystemDrive);
-        var onDrive = PathGuard.RelativeIfBelow(drive, absolutePath);
-        if (onDrive is not null)
+        try
         {
-            return (KnownRoot.SystemDrive, onDrive, false);
+            return PathGuard.RelativeIfBelow(drive, absolutePath) is { } relative
+                && PathGuard.FindFolderLink(drive, relative) is { } link
+                && Directory.ResolveLinkTarget(link, returnFinalTarget: true) is { } target
+                    ? Path.Combine(target.FullName, Path.GetRelativePath(link, absolutePath))
+                    : null;
         }
-        throw new InvalidOperationException($"Pfad liegt nicht auf dem Systemlaufwerk: {absolutePath}");
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Not readable without admin rights: keep the name as registered, one program must not stop the scan.
+            return null;
+        }
     }
 }

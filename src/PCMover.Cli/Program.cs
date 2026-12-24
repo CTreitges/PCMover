@@ -191,13 +191,15 @@ internal static class Program
             try
             {
                 var manifest = ManifestStore.Load(package.Folder);
-                var report = await PackageVerifier.VerifyAsync(package.Folder, manifest, null, CancellationToken.None);
+                var report = await PackageVerifier.VerifyAsync(package.Folder, manifest, WindowsRoots.Resolve, null, CancellationToken.None);
                 Console.WriteLine(report.Ok
                     ? $"OK {manifest.ProgramName}: {manifest.Files.Count} Dateien, Ampel {manifest.Rating}, gesperrte Schlüssel {report.BlockedRegistryKeys.Count}, gesperrte Dateien {report.BlockedFiles.Count}, fremde Befehle {report.ExternalCommands.Count}"
                     : $"ABGELEHNT {manifest.ProgramName}: {string.Join("; ", report.Errors)}");
                 failed += report.Ok ? 0 : 1;
             }
-            catch (Exception ex) when (ex is InvalidDataException or LegacyPackageException or IncompletePackageException or JsonException)
+            // Whatever is wrong with one package (or with a folder of this PC only an admin may see), it must not keep
+            // the others from being checked.
+            catch (Exception ex)
             {
                 Console.WriteLine($"ABGELEHNT {package.Name}: {ex.Message}");
                 failed++;

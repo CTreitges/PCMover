@@ -8,6 +8,9 @@ namespace PCMover.Core.Safety;
 /// </summary>
 public static partial class PathGuard
 {
+    /// <summary>Longest file or folder name NTFS can store.</summary>
+    private const int MaxNameLength = 255;
+
     public static bool IsSafeRelative(string relative, out string reason)
     {
         reason = "";
@@ -43,6 +46,11 @@ public static partial class PathGuard
                 reason = "Pfadteil endet mit Punkt oder Leerzeichen (Windows würde ihn umdeuten)";
                 return false;
             }
+            if (segment.Length > MaxNameLength)
+            {
+                reason = "Pfadteil länger als 255 Zeichen";
+                return false;
+            }
             if (ShortName().IsMatch(segment))
             {
                 reason = "Kurzname (8.3) im Pfad";
@@ -54,7 +62,7 @@ public static partial class PathGuard
                 return false;
             }
         }
-        if (relative.IndexOfAny(['\0', '<', '>', '"', '|', '?', '*']) >= 0)
+        if (relative.IndexOfAny(['<', '>', '"', '|', '?', '*']) >= 0 || relative.Any(c => c < ' '))
         {
             reason = "ungültiges Zeichen im Pfad";
             return false;
@@ -94,6 +102,38 @@ public static partial class PathGuard
         // A drive root (C:\ or /) keeps its separator after trimming; do not add a second one.
         var prefix = r.EndsWith(Path.DirectorySeparatorChar) ? r : r + Path.DirectorySeparatorChar;
         return p.StartsWith(prefix, comparison) ? p[prefix.Length..] : null;
+    }
+
+    /// <summary>
+    /// The first folder below <paramref name="root"/> on the way to <paramref name="relativeFolder"/> (included) that is
+    /// a junction or another link on this PC, or null. Such a folder is a second name for another place, which rules on
+    /// the path text cannot see. The root itself does not count: this PC says where it is, not the package.
+    /// </summary>
+    public static string? FindFolderLink(string root, string relativeFolder)
+    {
+        if (!IsSafeRelative(relativeFolder, out _))
+        {
+            // Refused for its text already, wherever it leads.
+            return null;
+        }
+        var folder = root;
+        foreach (var segment in relativeFolder.Split('\\', '/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            folder = Path.Combine(folder, segment);
+            try
+            {
+                if (File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))
+                {
+                    return folder;
+                }
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Not there yet, so nothing below it is either; the import creates plain folders.
+                return null;
+            }
+        }
+        return null;
     }
 
     // 8.3 short names like PROGRA~1 or WINDOW~1 point to other folders than their text says.

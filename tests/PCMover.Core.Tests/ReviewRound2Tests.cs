@@ -49,7 +49,7 @@ public sealed class ReviewRound2Tests : IDisposable
     [InlineData(@"WINDOW~1\System32")]
     [InlineData(@"ProgramData.\Foo")]
     public void SystemFoldersOnTheSystemDriveStayProtected(string relative) =>
-        Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = relative }));
+        Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = relative }, EmptyPc.Resolve));
 
     // Probe 1 and neighbours: .NET CreateSubKey drops empty key parts, so "\\" must not slip past the block list.
     [Theory]
@@ -164,7 +164,7 @@ public sealed class ReviewRound2Tests : IDisposable
         using var log = new OperationLog(null);
         await queue.RunAsync([new JobItem<int>("Test App", 1, 0)], (_, ctx) => PackageWriter.WriteAsync(plan, package, ctx, log), null, CancellationToken.None);
 
-        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(@"HKLM\Software\Khronos\Vulkan\ImplicitLayers", report.BlockedRegistryKeys);
         Assert.Contains(@"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\{AC76BA86-0000}", report.BlockedRegistryKeys);
         Assert.Contains(@"HKCR\Applications\notepad.exe\SupportedTypes", report.BlockedRegistryKeys);

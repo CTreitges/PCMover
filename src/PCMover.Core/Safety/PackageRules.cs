@@ -8,6 +8,7 @@ namespace PCMover.Core.Safety;
 /// Rules that tie what an import may write or run to what the package really contains (threats T2, T4):
 /// the install folder must be a program folder, program files and system-drive files must lie inside it, and
 /// services and tasks may only run executables that are program files of the package.
+/// Rules with a resolveRoot also look at the folders of this PC, because a folder can have a second name there.
 /// </summary>
 public static class PackageRules
 {
@@ -27,12 +28,19 @@ public static class PackageRules
     /// <summary>Roots the export takes links (.lnk) from; they take nothing else.</summary>
     private static readonly HashSet<KnownRoot> LinkRoots = [KnownRoot.StartMenu, KnownRoot.CommonStartMenu, KnownRoot.Desktop, KnownRoot.CommonDesktop];
 
+    /// <summary>
+    /// Roots below which nothing is written through a junction. On the system drive it leads around the protected
+    /// folders (German Windows: C:\Programme is C:\Program Files, C:\Dokumente und Einstellungen is C:\Users). The
+    /// other roots stay open: users move AppData and program folders to another drive and leave a junction behind.
+    /// </summary>
+    private static readonly HashSet<KnownRoot> RootsWithoutFolderLinks = [KnownRoot.SystemDrive, .. LinkRoots];
+
     /// <summary>The user's Start Menu as seen from RoamingAppData: a second way to the folder of the root StartMenu.</summary>
     private const string StartMenuBelowRoamingAppData = @"Microsoft\Windows\Start Menu";
 
-    public static string? CheckInstallFolder(PackageManifest manifest)
+    public static string? CheckInstallFolder(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
     {
-        if (manifest.InstallRoot is null)
+        if (manifest.InstallRoot is not { } root)
         {
             return manifest.InstallRelativePath is null ? null : "Installationsordner ohne Wurzel";
         }
@@ -60,8 +68,13 @@ public static class PackageRules
         {
             return $"Installationsordner „{relative}“ liegt im Startmenü oder umschließt es";
         }
-        return null;
+        return ThroughFolderLink(root, relative, resolveRoot) is { } link ? $"Installationsordner „{relative}“ {link}" : null;
     }
+
+    private static string? ThroughFolderLink(KnownRoot root, string relativeFolder, Func<KnownRoot, string> resolveRoot) =>
+        RootsWithoutFolderLinks.Contains(root) && PathGuard.FindFolderLink(resolveRoot(root), relativeFolder) is { } link
+            ? $"führt über die Ordner-Verknüpfung „{link}“ (Junction) an einen anderen Ort"
+            : null;
 
     /// <summary>
     /// Why the import leaves a file out and names it in its report, like a locked registry key (threat T3); null if
@@ -70,7 +83,7 @@ public static class PackageRules
     /// writes settings files, writes into the AppData folders only. They hold above the folder names inside the
     /// Start Menu, so a localized second name of Programs or Startup changes nothing.
     /// </summary>
-    public static string? BlockedPlace(PackageManifest manifest, PackageFile file)
+    public static string? BlockedPlace(PackageManifest manifest, PackageFile file, Func<KnownRoot, string> resolveRoot)
     {
         if (file.Kind == FileKind.Settings && !SettingsRoots.Contains(file.Root))
         {
@@ -88,7 +101,9 @@ public static class PackageRules
         {
             return "in Startmenü, Autostart und Desktop nur Verknüpfungen (.lnk)";
         }
-        return null;
+        var target = WinPath.Normalize(file.TargetPath);
+        var folder = target[..Math.Max(0, target.LastIndexOf('\\'))];
+        return ThroughFolderLink(file.Root, folder, resolveRoot);
     }
 
     /// <summary>
@@ -128,7 +143,7 @@ public static class PackageRules
     }
 
     /// <summary>Program files of the package, relative to the install folder (e.g. bin\app.exe).</summary>
-    public static HashSet<string> PackagedProgramFiles(PackageManifest manifest)
+    public static HashSet<string> PackagedProgramFiles(PackageManifest manifest, Func<KnownRoot, string> resolveRoot)
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (manifest.InstallRoot is null || manifest.InstallRelativePath is null)
@@ -136,7 +151,7 @@ public static class PackageRules
             return result;
         }
         // A file the import leaves out is neither checked nor written, so it is no program file of the package.
-        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(manifest, f) is null))
+        foreach (var file in manifest.Files.Where(f => f.Kind == FileKind.Program && f.Root == manifest.InstallRoot && BlockedPlace(manifest, f, resolveRoot) is null))
         {
             var relative = WinPath.RelativeIfBelow(manifest.InstallRelativePath, file.TargetPath);
             if (relative is { Length: > 0 })

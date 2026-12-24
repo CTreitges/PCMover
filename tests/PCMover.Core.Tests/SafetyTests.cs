@@ -29,6 +29,15 @@ public class PathGuardTests
     }
 
     [Fact]
+    public void NamesNoWindowsFolderCanHaveAreRejected()
+    {
+        // Windows answers such a name with an IOException as soon as the check looks for it on this PC.
+        Assert.False(PathGuard.IsSafeRelative("Tools\u0001\\Foo", out _));
+        Assert.False(PathGuard.IsSafeRelative("Tools\\" + new string('a', 256), out _));
+        Assert.True(PathGuard.IsSafeRelative("Tools\\" + new string('a', 255), out _));
+    }
+
+    [Fact]
     public void ResolveStaysBelowRoot()
     {
         var root = Directory.CreateTempSubdirectory().FullName;

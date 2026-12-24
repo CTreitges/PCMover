@@ -75,6 +75,22 @@ public class ImporterRuleTests
     }
 
     [Fact]
+    public void EverySecondNameOnTheRealSystemDriveIsRefusedAsInstallFolder()
+    {
+        // Reads C:\ only. Every Windows has "Documents and Settings" there, which the list of protected names knows; a
+        // German one also "Programme" and "Dokumente und Einstellungen", which only the look at the folder finds.
+        var drive = WindowsRoots.Resolve(KnownRoot.SystemDrive);
+        var links = new DirectoryInfo(drive).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0 })
+            .Where(d => d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .Select(d => d.Name)
+            .ToList();
+        Assert.NotEmpty(links);
+        Assert.All(links, link => Assert.Equal(Path.Combine(drive, link), PCMover.Core.Safety.PathGuard.FindFolderLink(drive, link + @"\PCMoverTest")));
+        Assert.All(links, link => Assert.NotNull(PCMover.Core.Safety.PackageRules.CheckInstallFolder(
+            new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = link + @"\PCMoverTest" }, WindowsRoots.Resolve)));
+    }
+
+    [Fact]
     public void TaskXmlLosesForeignUserId()
     {
         const string xml = "<Task><Principals><Principal id=\"Author\"><UserId>S-1-5-21-1-2-3-500</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals></Task>";
@@ -120,6 +136,20 @@ public class WindowsRootsTests
         Assert.Equal(KnownRoot.SystemDrive, root);
         Assert.Equal(@"Tools\Foo", relative);
         Assert.False(known);
+    }
+
+    [Fact]
+    public void ProgramRegisteredUnderASecondFolderNameGetsItsRealFolder()
+    {
+        // Like C:\Programme\Foo on a German Windows. "Documents and Settings" (C:\Users) exists on every Windows, so
+        // the test reads that one. The import refuses the second name, so the export must not put it in a package.
+        var drive = WindowsRoots.Resolve(KnownRoot.SystemDrive);
+        var local = WindowsRoots.Resolve(KnownRoot.LocalAppData);
+        var secondName = Path.Combine(drive, "Documents and Settings", Path.GetRelativePath(Path.Combine(drive, "Users"), local));
+
+        Assert.Equal((KnownRoot.LocalAppData, @"Programs\Foo", true), WindowsRoots.Split(Path.Combine(secondName, @"Programs\Foo")));
+        // Behind the link, but in no folder for programs: the name stays as it is registered.
+        Assert.Equal((KnownRoot.SystemDrive, @"Documents and Settings\Public\Foo", false), WindowsRoots.Split(Path.Combine(drive, @"Documents and Settings\Public\Foo")));
     }
 }
 

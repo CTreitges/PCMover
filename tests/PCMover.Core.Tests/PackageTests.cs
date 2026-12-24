@@ -74,12 +74,12 @@ public sealed class PackageTests : IDisposable
         manifest.Files[0].Root = KnownRoot.SystemDrive;
         manifest.Files[0].TargetPath = @"Windows\System32\evil.dll";
 
-        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(report.Errors, e => e.Contains("außerhalb des Installationsordners"));
 
         manifest.InstallRoot = KnownRoot.SystemDrive;
         manifest.InstallRelativePath = @"Windows\System32";
-        report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(report.Errors, e => e.Contains("geschützten Systemordner"));
     }
 
@@ -89,11 +89,11 @@ public sealed class PackageTests : IDisposable
     [InlineData(KnownRoot.SystemDrive, "ProgramData")]
     [InlineData(KnownRoot.SystemDrive, @"Users\Public")]
     public void InstallFolderMustBeAProgramFolder(KnownRoot root, string relative) =>
-        Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }));
+        Assert.NotNull(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = root, InstallRelativePath = relative }, EmptyPc.Resolve));
 
     [Fact]
     public void OwnFolderOnSystemDriveIsAllowed() =>
-        Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }));
+        Assert.Null(PackageRules.CheckInstallFolder(new PackageManifest { InstallRoot = KnownRoot.SystemDrive, InstallRelativePath = @"Tools\Foo" }, EmptyPc.Resolve));
 
     [Fact]
     public async Task ServiceRunningASystemToolIsExternal()
@@ -104,7 +104,7 @@ public sealed class PackageTests : IDisposable
         plan.Manifest.Services[0].Arguments = "/c whoami";
         var package = await Export(plan, Dir("pkg"));
 
-        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains("Dienst TestSvc", report.ExternalCommands);
     }
 
@@ -129,7 +129,7 @@ public sealed class PackageTests : IDisposable
         plan.Manifest.RegistryRoots.Add(@"HKCU\Software\Classes");
         var package = await Export(plan, Dir("pkg"));
 
-        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(@"HKCU\Software\OtherVendor\Other", report.BlockedRegistryKeys);
         Assert.Contains(@"HKCU\Software\Classes\CLSID\{1}\InprocServer32", report.BlockedRegistryKeys);
         Assert.DoesNotContain(@"HKCU\Software\TestApp", report.BlockedRegistryKeys);
@@ -206,7 +206,7 @@ public sealed class PackageTests : IDisposable
         Assert.Single(manifest.RegistryFiles);
         Assert.Equal(@"tasks\task1.xml", manifest.ScheduledTasks[0].XmlFile);
 
-        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         Assert.True(report.Ok, string.Join("; ", report.Errors));
         Assert.Empty(report.ExternalCommands);
     }
@@ -221,7 +221,7 @@ public sealed class PackageTests : IDisposable
         // Same size, other content: only the hash can tell.
         File.WriteAllText(Path.Combine(package, exe.PackagePath.Replace('\\', Path.DirectorySeparatorChar)), "binary-EV");
 
-        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         Assert.False(report.Ok);
         Assert.Contains(report.Errors, e => e.Contains("Prüfsumme falsch"));
     }
@@ -234,7 +234,7 @@ public sealed class PackageTests : IDisposable
         var registry = Path.Combine(package, "registry", "registry.json");
         File.WriteAllText(registry, File.ReadAllText(registry).Replace(@"HKCU\\Software\\TestApp", @"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"));
 
-        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(report.Errors, e => e.Contains("registry.json"));
     }
 
@@ -247,7 +247,7 @@ public sealed class PackageTests : IDisposable
         manifest.Files[0].TargetPath = @"..\..\Windows\System32\evil.dll";
         manifest.Files[1].PackagePath = @"..\outside.bin";
 
-        var report = await PackageVerifier.VerifyAsync(package, manifest, null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, manifest, EmptyPc.Resolve, null, CancellationToken.None);
         Assert.Contains(report.Errors, e => e.Contains("verlässt den Zielordner"));
         Assert.Equal(2, report.Errors.Count);
     }
@@ -260,7 +260,7 @@ public sealed class PackageTests : IDisposable
         plan.TaskXml["TestTask"] = TaskXml(@"C:\Windows\System32\cmd.exe");
         var package = await Export(plan, Dir("pkg"));
 
-        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), null, CancellationToken.None);
+        var report = await PackageVerifier.VerifyAsync(package, ManifestStore.Load(package), EmptyPc.Resolve, null, CancellationToken.None);
         Assert.True(report.Ok);
         Assert.Equal([@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"], report.BlockedRegistryKeys);
         Assert.Equal(["Aufgabe \\TestTask"], report.ExternalCommands);
@@ -289,6 +289,61 @@ public sealed class PackageTests : IDisposable
     {
         var package = Dir("v9");
         File.WriteAllText(Path.Combine(package, "manifest.json"), """{ "formatVersion": 9, "complete": true }""");
+        Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public void FileWithoutTargetIsRejected(string targetPath)
+    {
+        // No export writes this. The rules read the target of every file and would stop with a NullReferenceException.
+        var package = Dir("no-target");
+        File.WriteAllText(Path.Combine(package, "manifest.json"),
+            $$"""{ "formatVersion": 3, "complete": true, "files": [ { "packagePath": "a.dat", "root": "Documents", "kind": "Document", "targetPath": {{targetPath}} } ] }""");
+        Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
+    }
+
+    // Valid JSON, but values no export writes. Each one stopped "pcmover-cli check" with an exception nobody expects
+    // there, so the packages after it were not checked.
+    [Theory]
+    [InlineData(""" "files": null """)]
+    [InlineData(""" "files": [ null ] """)]
+    [InlineData(""" "files": [ { "targetPath": "a.dat", "packagePath": null } ] """)]
+    [InlineData(""" "files": [ { "targetPath": "x\ud800" } ] """)]
+    [InlineData(""" "programName": null """)]
+    [InlineData(""" "programName": "x\ud800" """)]
+    [InlineData(""" "installRelativePath": "x\ud800\\Foo" """)]
+    [InlineData(""" "registryFiles": null """)]
+    [InlineData(""" "registryFiles": [ null ] """)]
+    [InlineData(""" "registryRoots": [ null ] """)]
+    [InlineData(""" "metaFileHashes": { "a": null } """)]
+    [InlineData(""" "pathEntries": [ null ] """)]
+    [InlineData(""" "pathEntries": [ { "relativeToInstall": null } ] """)]
+    [InlineData(""" "services": [ null ] """)]
+    [InlineData(""" "services": [ { "executableRelativeToInstall": null } ] """)]
+    [InlineData(""" "scheduledTasks": [ null ] """)]
+    [InlineData(""" "scheduledTasks": [ { "xmlFile": null } ] """)]
+    [InlineData(""" "programName": "a", "programName": "b" """)]
+    [InlineData(""" "installRoot": "Nowhere" """)]
+    public void DamagedManifestIsRejectedWithAMessage(string fields)
+    {
+        var package = Dir("damaged");
+        File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": 3, "complete": true, {{fields}} }""");
+
+        Assert.Contains("beschädigt", Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package)).Message, StringComparison.Ordinal);
+        Assert.Single(PackageFinder.Find(package));
+    }
+
+    [Theory]
+    [InlineData("3.5")]
+    [InlineData("99999999999")]
+    [InlineData("\"3\"")]
+    [InlineData("null")]
+    public void FormatVersionThatIsNoWholeNumberIsRejected(string version)
+    {
+        var package = Dir("odd-version");
+        File.WriteAllText(Path.Combine(package, "manifest.json"), $$"""{ "formatVersion": {{version}}, "complete": true }""");
         Assert.Throws<InvalidDataException>(() => ManifestStore.Load(package));
     }
 

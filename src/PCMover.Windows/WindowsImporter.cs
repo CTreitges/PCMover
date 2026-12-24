@@ -70,7 +70,7 @@ public static class WindowsImporter
         }
 
         context.Phase("Paket prüfen");
-        var report = await PackageVerifier.VerifyAsync(packageDirectory, manifest, context.Done, token).ConfigureAwait(false);
+        var report = await PackageVerifier.VerifyAsync(packageDirectory, manifest, WindowsRoots.Resolve, context.Done, token).ConfigureAwait(false);
         if (!report.Ok)
         {
             foreach (var error in report.Errors)
@@ -157,7 +157,7 @@ public static class WindowsImporter
                 {
                     var external = report.ExternalCommands.ToHashSet();
                     await CreateServicesAsync(manifest, installDirectory, external, options, log, notes, token).ConfigureAwait(false);
-                    await RegisterTasksAsync(report.TaskXml, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
+                    await RegisterTasksAsync(report.TaskXml, report.ProgramFiles, manifest, installDirectory, external, choice, options, log, notes, token).ConfigureAwait(false);
                 }
             }
         }
@@ -307,7 +307,7 @@ public static class WindowsImporter
         }
     }
 
-    private static async Task RegisterTasksAsync(IReadOnlyDictionary<string, string> verifiedXml, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
+    private static async Task RegisterTasksAsync(IReadOnlyDictionary<string, string> verifiedXml, HashSet<string> verifiedProgramFiles, PackageManifest manifest, string installDirectory, HashSet<string> external, ConflictChoice choice, ImportOptions options, OperationLog log, List<string> notes, CancellationToken token)
     {
         foreach (var task in manifest.ScheduledTasks.Where(t => t.XmlFile.Length > 0))
         {
@@ -324,7 +324,7 @@ public static class WindowsImporter
             {
                 continue;
             }
-            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, PackageRules.PackagedProgramFiles(manifest))
+            var xml = PackageRules.PrepareTaskXml(checkedXml, manifest.InstallLocation, installDirectory, verifiedProgramFiles)
                 ?? ShellItems.PrepareTaskXmlForImport(checkedXml);
             var temp = Path.Combine(Path.GetTempPath(), $"pcmover_task_{Guid.NewGuid():N}.xml");
             await File.WriteAllTextAsync(temp, xml, Encoding.Unicode, token).ConfigureAwait(false);
